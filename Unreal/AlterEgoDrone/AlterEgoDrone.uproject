@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.5",
+  "Category": "Telepresence",
+  "Description": "Local view-only DJI Mini 4K telepresence with OpenXR",
+  "Modules": [{"Name": "AlterEgoDrone", "Type": "Runtime", "LoadingPhase": "Default"}],
+  "Plugins": [
+    {"Name": "OpenXR", "Enabled": true},
+    {"Name": "XRBase", "Enabled": true},
+    {"Name": "EnhancedInput", "Enabled": true}
+  ],
+  "TargetPlatforms": ["Windows"]
+}

@@ -1,0 +1,11 @@
+{
+  "mission_id": "sample-001",
+  "name": "Photo run",
+  "steps": [
+    { "type": "takeoff", "alt_m": 20 },
+    { "type": "goto", "lat": 37.4219, "lon": -122.0840, "alt_m": 20 },
+    { "type": "photo", "count": 10 },
+    { "type": "return_home" },
+    { "type": "land" }
+  ]
+}

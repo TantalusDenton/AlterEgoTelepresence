@@ -1,0 +1,75 @@
+# Local telepresence architecture
+
+The Mini 4K camera reaches DJI Fly through the stock RC-N1 controller. scrcpy
+mirrors the Android display with `--no-control`. Windows Graphics Capture (WGC,
+via the pinned native `windows-capture` Python wrapper) captures its borderless
+named window. Resizing preserves aspect ratio and adds letterboxing. There is no
+private scrcpy protocol, V4L2 assumption, cloud, MQTT or flight SDK in this path.
+
+| Component | Implementation |
+|---|---|
+| AndroidConnectionManager | ADB discovery, authorization/offline states, explicit pairing, wireless connection, Fly process presence |
+| ScrcpyProcessManager | Public CLI feature detection, owned process/log, restart, no-control mode |
+| VideoCaptureService | Source lifecycle, recovery, statistics, fault injection |
+| VideoFrameTransport | Local Win32 mapping and mutex; one BGRA latest-frame slot |
+| UnrealVideoReceiver | Nonblocking validation/copy, bounded texture upload |
+| VRDisplayManager | World-space UMG plane/cylinder, fixed horizon, adjustments |
+| SessionManager | Capture start/stop/restart independently from the headset |
+| TelemetryProvider | Nullable values; explicitly labeled mocks only in simulation |
+
+## Execution and buffering
+
+WGC runs a native callback thread with a single latest resized image. MP4 decode
+runs in FFmpeg with a dedicated pipe-draining thread. The service publishes from
+its supervisor thread. Unreal polls on the game thread and schedules at most one
+render-thread upload. Header/pixels are protected by the same mutex. Zero-timeout
+acquisition skips busy frames. Slow consumers do not create a producer queue.
+
+The pipeline includes WGC GPU readback, fitting the BGRA canvas, a shared-memory
+copy, Unreal's upload-buffer copy and GPU upload. It is not zero-copy. A future
+shared D3D texture transport can reduce copies. Tk downsamples its optional preview
+to at most 800×400 at 10 FPS, independently of Unreal's feed.
+
+Only requested artificial latency creates a bounded delay queue, limited by
+configuration validation to 256 MiB. Drop injection
+simulates decoded-frame loss, not H.264 packet corruption. scrcpy owns real
+decoding; codec/bitrate/FPS and available hardware decoding are configurable.
+`--hwdec` is used only if advertised by the installed binary's help. Windows
+1 ms timer resolution is requested during capture and restored on stop.
+
+## Timing, recovery and limitations
+
+System-wide QPC timestamps represent CPU callback arrival/decode completion.
+Capture-to-publish time and consumer frame age exclude Android/drone radio,
+GPU presentation and headset scanout. They are never camera-to-eye measurements.
+The receiver checks timestamps/connection flags every tick, even with unchanged
+sequence. A stale image is hidden and its warning survives the HUD toggle.
+
+Identical WGC images are suppressed by CRC32. A completely static healthy scene
+can therefore become conservatively stale. A frozen camera beneath changing
+Fly overlays cannot be detected reliably. The UI reports Android screen video,
+not DJI radio health. Keep DJI Fly visible: process presence does not prove its
+foreground view is the camera. Live telemetry is never inferred from pixels.
+
+On a clean stop the connected flag clears; after a crash timestamps expire.
+The same-size producer may restart while Unreal retains its mapping. Stop all
+readers before changing dimensions/capacity. Capture does not depend on the HMD
+and keeps operating through headset loss; OpenXR reconnect behavior needs tests.
+
+## Unreal and future adapters
+
+The built-in engine Entry map boots a C++ game mode/pawn. Head camera and motion
+controller components use OpenXR. The world-space WidgetComponent displays one
+UImage on a cylinder, with HUD, stale warning and reference crosshair/horizon.
+Recenter anchors to position/yaw only; head movement does not rotate the surface.
+Both eyes see the same image. Cockpit narrows the display and adds nullable
+telemetry. Inputs adjust views only. Panel mode changes are atomically written
+to `Saved/display.json`, polled by the pawn twice per second.
+
+Python VehicleAdapter and C++ IVehicleAdapter isolate connectivity and telemetry.
+The Mini 4K adapter has no command methods. Future PX4, ArduPilot, ROS 2, Pi,
+MQTT telemetry, AI vision, missions, physical camera tracking, stereo and docking
+can attach behind these interfaces. Flight control requires a separate explicit
+capability; none is provided for Mini 4K. Old `apps/` experiments are isolated.
+
+See [the wire ABI](../Shared/PROTOCOL.md) and [setup](SETUP.md).

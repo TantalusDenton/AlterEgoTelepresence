@@ -1,0 +1,22 @@
+{
+  "source": "synthetic",
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "serial": "",
+  "adb": "adb",
+  "scrcpy": "scrcpy",
+  "ffmpeg": "ffmpeg",
+  "mp4": "",
+  "codec": "h264",
+  "bitrate": 8000000,
+  "decoder": "auto",
+  "backend": "wgc",
+  "fly_package": "dji.go.v5",
+  "mapping": "AlterEgoDrone.Video.v1",
+  "stale_ms": 1000,
+  "reconnect_s": 2.0,
+  "latency_ms": 0,
+  "drop_rate": 0.0,
+  "mock_telemetry": false
+}

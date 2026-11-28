@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AlterEgoDrone Console</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <div class="bg-glow"></div>
+    <header class="hero">
+      <div>
+        <p class="eyebrow">AlterEgoDrone</p>
+        <h1>Legacy Simulation Console</h1>
+        <p class="subhead">
+          Isolated MQTT experiment. Not part of the local VR viewer.
+          DJI Mini 4K flight control is unsupported; use the physical controller.
+        </p>
+      </div>
+      <div class="connect-card">
+        <div class="connect-row">
+          <label>Broker URL</label>
+          <input id="brokerUrl" value="ws://localhost:9001" />
+        </div>
+        <div class="connect-row">
+          <label>Topic prefix</label>
+          <input id="topicPrefix" value="alterego" />
+        </div>
+        <div class="connect-actions">
+          <button id="connectBtn">Connect</button>
+          <button id="disconnectBtn" class="ghost">Disconnect</button>
+        </div>
+        <div class="status-pill" id="connectionStatus">offline</div>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="card" data-delay="0.05">
+        <h2>Status</h2>
+        <div class="kv">
+          <span>Mode</span>
+          <strong id="statusMode">manual</strong>
+        </div>
+        <div class="kv">
+          <span>Battery</span>
+          <strong id="statusBattery">--%</strong>
+        </div>
+        <div class="kv">
+          <span>Link</span>
+          <strong id="statusLink">unknown</strong>
+        </div>
+        <div class="kv">
+          <span>In Air</span>
+          <strong id="statusAir">false</strong>
+        </div>
+      </section>
+
+      <section class="card" data-delay="0.1">
+        <h2>Location</h2>
+        <div class="kv">
+          <span>Latitude</span>
+          <strong id="locLat">--</strong>
+        </div>
+        <div class="kv">
+          <span>Longitude</span>
+          <strong id="locLon">--</strong>
+        </div>
+        <div class="kv">
+          <span>Altitude</span>
+          <strong id="locAlt">--</strong>
+        </div>
+      </section>
+
+      <section class="card" data-delay="0.15">
+        <h2>Temperature</h2>
+        <div class="kv">
+          <span>CPU</span>
+          <strong id="tempC">-- C</strong>
+        </div>
+      </section>
+
+      <section class="card" data-delay="0.2">
+        <h2>Maintenance</h2>
+        <div class="kv">
+          <span>Flight hours</span>
+          <strong id="maintHours">--</strong>
+        </div>
+        <div class="kv">
+          <span>Due</span>
+          <strong id="maintDue">--</strong>
+        </div>
+        <div class="kv">
+          <span>Next service</span>
+          <strong id="maintNext">-- h</strong>
+        </div>
+      </section>
+
+      <section class="card wide" data-delay="0.25">
+        <h2>Vision</h2>
+        <div id="visionItems" class="chips"></div>
+      </section>
+
+      <section class="card" data-delay="0.3">
+        <h2>Mission</h2>
+        <div class="kv">
+          <span>ID</span>
+          <strong id="missionId">--</strong>
+        </div>
+        <div class="kv">
+          <span>Step</span>
+          <strong id="missionStep">--</strong>
+        </div>
+        <div class="kv">
+          <span>Status</span>
+          <strong id="missionStatus">--</strong>
+        </div>
+      </section>
+
+      <section class="card wide" data-delay="0.35">
+        <h2>Command Console</h2>
+        <div class="command-grid">
+          <div class="command-block">
+            <button id="takeoffBtn">Takeoff</button>
+            <button id="landBtn" class="ghost">Land</button>
+          </div>
+          <div class="command-block">
+            <label>Hold (s)</label>
+            <input id="holdDuration" type="number" value="10" />
+            <button id="holdBtn" class="ghost">Hold</button>
+          </div>
+          <div class="command-block">
+            <label>Goto</label>
+            <div class="inline">
+              <input id="gotoLat" placeholder="lat" />
+              <input id="gotoLon" placeholder="lon" />
+              <input id="gotoAlt" placeholder="alt" />
+            </div>
+            <button id="gotoBtn">Send</button>
+          </div>
+          <div class="command-block">
+            <label>Mode</label>
+            <select id="modeSelect">
+              <option value="manual">manual</option>
+              <option value="mission">mission</option>
+              <option value="service">service</option>
+              <option value="dock">dock</option>
+            </select>
+            <button id="modeBtn" class="ghost">Apply</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card wide" data-delay="0.4">
+        <h2>Console Log</h2>
+        <div id="consoleLog" class="console"></div>
+      </section>
+    </main>
+  </body>
+</html>
