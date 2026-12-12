@@ -4,7 +4,7 @@ api:
   listen: "127.0.0.1:1984"      # WebUI/API local only (SSH-tunnel it for Ring login)
 rtsp:
   # Bind to the Tailscale IP so only tailnet devices (the Windows VR PC) can pull video.
-  listen: "100.64.0.1:8554"
+  listen: "TAILSCALE_IPV4:8554"   # placeholder: replace with `tailscale ip -4`
 webrtc:
   listen: ""                    # not used by the Unreal client
 log:

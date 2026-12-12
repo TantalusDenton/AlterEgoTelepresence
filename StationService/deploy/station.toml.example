@@ -3,7 +3,7 @@ calibration_path = "/var/lib/alterego-station/calibration.json"
 
 [server]
 # Bind to this server's Tailscale IPv4 (tailscale ip -4), never 0.0.0.0 on a public interface.
-host = "100.64.0.1"
+host = "TAILSCALE_IPV4"   # placeholder: replace with `tailscale ip -4`; the service will not bind until you do
 port = 8765
 token_env = "ALTEREGO_STATION_TOKEN"
 telemetry_hz = 15.0
