@@ -17,8 +17,8 @@ bool UUnrealVideoReceiver::Poll()
     if (!View)
     {
         const FString Name = TEXT("Local\\") + MappingName;
-        Mapping = ::OpenFileMappingW(FILE_MAP_READ, FALSE, *Name);
-        Mutex = ::OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, *(Name + TEXT(".Mutex")));
+        Mapping = ::OpenFileMappingW(FILE_MAP_READ, false, *Name);
+        Mutex = ::OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, false, *(Name + TEXT(".Mutex")));
         if (!Mapping || !Mutex) { Close(); return false; }
         View = ::MapViewOfFile(Mapping, FILE_MAP_READ, 0, 0, 0);
         if (!View) { Close(); return false; }

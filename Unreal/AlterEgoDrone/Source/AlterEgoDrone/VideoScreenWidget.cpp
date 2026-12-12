@@ -66,10 +66,10 @@ void UVideoScreenWidget::Present(UTexture2D* Texture, bool bFresh, const FString
     {
         const float Ratio = static_cast<float>(Texture->GetSizeX()) / Texture->GetSizeY();
         const float W = FMath::Min(1280.f, 720.f * Ratio), H = W / Ratio;
-        auto* Slot = Cast<UCanvasPanelSlot>(Video->Slot);
-        Slot->SetAnchors(FAnchors(0));
-        Slot->SetPosition(FVector2D((1280-W)/2, (720-H)/2));
-        Slot->SetSize(FVector2D(W, H));
+        auto* CanvasSlot = Cast<UCanvasPanelSlot>(Video->Slot);
+        CanvasSlot->SetAnchors(FAnchors(0));
+        CanvasSlot->SetPosition(FVector2D((1280-W)/2, (720-H)/2));
+        CanvasSlot->SetSize(FVector2D(W, H));
     }
     Video->SetColorAndOpacity(FLinearColor(Brightness, Brightness, Brightness, 1));
     Video->SetVisibility(bFresh ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
