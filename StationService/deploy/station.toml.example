@@ -1,0 +1,43 @@
+# /etc/alterego-station/station.toml - AlterEgo Station hardware configuration.
+calibration_path = "/var/lib/alterego-station/calibration.json"
+
+[server]
+# Bind to this server's Tailscale IPv4 (tailscale ip -4), never 0.0.0.0 on a public interface.
+host = "100.64.0.1"
+port = 8765
+token_env = "ALTEREGO_STATION_TOKEN"
+telemetry_hz = 15.0
+log_level = "INFO"
+
+[motion]
+kind = "moonraker"
+moonraker_url = "http://127.0.0.1:7125"
+homing_timeout_s = 120.0
+
+[gripper]
+kind = "arduino"
+# ls -l /dev/serial/by-id/ ; never /dev/ttyUSB0 or /dev/ttyACM0
+port = "/dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_REPLACE_ME-if00"
+baud = 115200
+max_force_n = 4.0      # firmware stops closing above this on the load-cell axis
+rated_load_n = 9.81    # 1 kg bar load cell rating (not a grip-force rating)
+
+[camera]
+kind = "ring"          # ring | v4l2 | sim
+go2rtc_url = "http://127.0.0.1:1984"
+stream = "station_cam"
+rtsp_port = 8554
+stale_s = 3.0
+alternate_validated = false
+
+[teleop]
+max_speed_mm_s = [30.0, 30.0, 8.0]
+commissioning_speed_mm_s = 5.0
+precision_factor = 0.25
+sign_x = 1
+sign_y = 1
+sign_z = 1
+command_timeout_ms = 200
+heartbeat_timeout_ms = 600
+lease_timeout_ms = 3000
+max_client_video_age_ms = 700

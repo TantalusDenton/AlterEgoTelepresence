@@ -6,7 +6,7 @@ import time
 
 from .android import AndroidConnectionManager, MockAndroidConnectionManager
 from .scrcpy import ScrcpyProcessManager
-from .sources import MP4Source, SyntheticSource, WindowsCaptureSource
+from .sources import MP4Source, StreamSource, SyntheticSource, WindowsCaptureSource
 from .telemetry import TelemetryProvider
 from .transport import CONNECTED, MOCK_TELEMETRY, SIMULATED, VideoFrameTransport, qpc, qpc_frequency
 
@@ -24,7 +24,7 @@ class VideoCaptureService:
         self.thread, self.transport, self.source = None, None, None
         self.status = {"state": "stopped", "message": "Ready", "fps": 0.0,
                        "capture_to_publish_ms": None, "frame_age_ms": None,
-                       "frames": 0, "dropped": 0, "simulated": config.source != "android"}
+                       "frames": 0, "dropped": 0, "simulated": config.source in {"synthetic", "mp4"}}
         self.started = 0
         self.last_frame = 0
         self.timer_active = False
@@ -73,6 +73,8 @@ class VideoCaptureService:
             return SyntheticSource(c)
         if c.source == "mp4":
             return MP4Source(c)
+        if c.source == "stream":
+            return StreamSource(c)
         try:
             device = self.android.select(c.serial)
         except RuntimeError:
@@ -96,7 +98,7 @@ class VideoCaptureService:
 
     def _run(self):
         c = self.config
-        flags = CONNECTED | (SIMULATED if c.source != "android" else 0)
+        flags = CONNECTED | (SIMULATED if c.source in {"synthetic", "mp4"} else 0)
         flags |= MOCK_TELEMETRY if c.mock_telemetry else 0
         # This queue exists only for requested artificial latency. At zero, one slot.
         pending = deque(maxlen=math.ceil(c.latency_ms*c.fps/1000)+2 if c.latency_ms else 1)
@@ -137,7 +139,8 @@ class VideoCaptureService:
                             flags=flags, fps=fps, telemetry=self.telemetry.get_telemetry(), started=self.started):
                             count += 1
                             self.last_frame = ready.captured
-                            self._status(state="streaming", message="SIMULATED VIDEO" if flags & SIMULATED else "Android screen connected - keep DJI Fly camera view visible",
+                            self._status(state="streaming", message="SIMULATED VIDEO" if flags & SIMULATED else (
+                                "Network stream connected" if c.source == "stream" else "Android screen connected - keep DJI Fly camera view visible"),
                                 frames=self.status["frames"]+1, fps=fps,
                                 capture_to_publish_ms=(qpc()-ready.captured)*1000/qpc_frequency())
                             if elapsed >= 1:

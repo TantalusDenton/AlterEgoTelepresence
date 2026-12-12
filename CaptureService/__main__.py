@@ -12,7 +12,9 @@ def main():
     parser = argparse.ArgumentParser(description="AlterEgoDrone local video capture (no flight controls)")
     parser.add_argument("--config", default=str(ROOT / "Config" / "default.json"))
     parser.add_argument("--headless", action="store_true")
-    parser.add_argument("--source", choices=["synthetic", "mp4", "android"])
+    parser.add_argument("--source", choices=["synthetic", "mp4", "android", "stream"])
+    parser.add_argument("--url", help="Network stream URL for --source stream (e.g. go2rtc RTSP)")
+    parser.add_argument("--mapping", help="Shared-memory mapping name (Station: AlterEgoStation.Video.v1)")
     parser.add_argument("--mp4")
     parser.add_argument("--duration", type=float, help="Headless run duration in seconds")
     parser.add_argument("--smoke-ui", action="store_true", help="Open panel briefly, validate preview then close")
@@ -23,6 +25,10 @@ def main():
             config.source = args.source
         if args.mp4:
             config.mp4 = args.mp4
+        if args.url:
+            config.url = args.url
+        if args.mapping:
+            config.mapping = args.mapping
         config.validate()
         if not args.headless:
             from .panel import ControlPanel

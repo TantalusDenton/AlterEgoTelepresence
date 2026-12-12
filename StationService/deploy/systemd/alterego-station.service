@@ -1,0 +1,34 @@
+[Unit]
+Description=AlterEgo Station control API (motion/gripper/camera health)
+Documentation=file:///opt/alterego-station/README.md
+# Klipper/Moonraker and go2rtc are optional dependencies: the service starts,
+# reports them unhealthy and refuses motion until they are up.
+After=network-online.target moonraker.service alterego-go2rtc.service tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alterego
+Group=alterego
+SupplementaryGroups=dialout video
+WorkingDirectory=/opt/alterego-station
+EnvironmentFile=/etc/alterego-station/station.env
+# Never homes or moves on start; homing is an explicit, confirmed operator command.
+ExecStart=/opt/alterego-station/venv/bin/python -m alterego_station serve --config /etc/alterego-station/station.toml
+Restart=on-failure
+RestartSec=3
+StartLimitIntervalSec=120
+StartLimitBurst=10
+TimeoutStopSec=10
+KillSignal=SIGINT
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/alterego-station
+StateDirectory=alterego-station
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

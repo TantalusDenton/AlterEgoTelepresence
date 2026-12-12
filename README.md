@@ -14,6 +14,34 @@ does not create stereo vision or 360-degree video. Mirroring includes DJI Fly's
 UI. Live battery, GPS and recording state are **Unavailable**; reliable DJI
 telemetry extraction is not implemented.
 
+## AlterEgo Station (second body)
+
+The same VR app now opens on a **home screen**:
+
+- **AlterEgo Drone**: the DJI experience above, unchanged.
+- **AlterEgo Station**: a converted Ender-3 (Klipper on an SKR Mini E3 V3) with an Arduino servo gripper,
+  an HX711 load cell and a Ring or USB camera. A Linux server runs it, reached over Tailscale.
+
+Return home from either body by holding **B** or **Left Menu**, or pressing **Backspace**.
+Switching bodies always stops Station motion and releases its control lease.
+
+```powershell
+.\Scripts\setup.ps1 -InstallStationDeps
+.\Scripts\start-alterego.ps1 -SkipDrone -StationSim -Desktop   # whole Station in simulation, no hardware
+```
+
+Station controls:
+
+- **Touch**:
+  - Hold a grip as the dead-man. Left stick moves X and the Y bed, right stick Y moves Z, right trigger closes the jaws.
+  - Left trigger is precision mode. **A** is E-stop. Hold X to reset, hold the left-stick click to home, Y hides the HUD.
+- **Keyboard**: Space is the dead-man, WASD moves X/Y, Q/E moves Z, `[` `]` drive the jaws, Ctrl is precision.
+  Esc or P is E-stop. Hold T to reset, hold G to home, H toggles the HUD.
+
+Read: [StationService](StationService/README.md), [protocol](Shared/STATION_PROTOCOL.md),
+[firmware](Firmware/README.md), [commissioning](Docs/STATION_COMMISSIONING.md), and the
+[hardware tests](Docs/STATION_HARDWARE_TEST.md), all still unverified on real hardware.
+
 ## Run without hardware
 
 From PowerShell in this folder:
@@ -76,7 +104,9 @@ and the exact [hardware test procedure](Docs/HARDWARE_TEST.md).
 |---|---|
 | `CaptureService/` | Windows capture, supervision, simulation, desktop panel |
 | `Unreal/AlterEgoDrone/` | C++ UE project, OpenXR, Enhanced Input, curved UMG video |
-| `Shared/` | Versioned shared-memory protocol and C++ ABI |
+| `Shared/` | Versioned shared-memory protocol and C++ ABI; Station WebSocket protocol |
+| `StationService/` | Linux backend for AlterEgo Station (FastAPI, Klipper/Moonraker, gripper, camera, systemd) |
+| `Firmware/` | Arduino gripper firmware (servo + HX711) and host tests |
 | `Tests/` | Automated tests and native/UI/WGC smoke checks |
 | `Scripts/` | Setup, build, launch and tests |
 | `Config/` | Defaults: 1280×720 at 30 FPS |

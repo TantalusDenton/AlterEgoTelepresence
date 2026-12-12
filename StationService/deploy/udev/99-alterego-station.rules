@@ -1,0 +1,8 @@
+# /etc/udev/rules.d/99-alterego-station.rules
+# Stable names in addition to /dev/serial/by-id/*. Replace the serials with yours:
+#   udevadm info -a -n /dev/ttyACM0 | grep -m1 serial
+# SKR Mini E3 V3 running Klipper (USB VID:PID 1d50:614e)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="614e", SYMLINK+="alterego-skr", GROUP="dialout", MODE="0660"
+# Arduino Uno R3 (2341:0043) - adjust for clones (CH340: 1a86:7523)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="0043", SYMLINK+="alterego-gripper", GROUP="dialout", MODE="0660"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="alterego-gripper", GROUP="dialout", MODE="0660"

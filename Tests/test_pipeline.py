@@ -14,7 +14,10 @@ from CaptureService.android import AndroidConnectionManager, MockAndroidConnecti
 from CaptureService.config import CaptureConfig, ROOT
 from CaptureService.scrcpy import ScrcpyProcessManager
 from CaptureService.service import SessionManager
-from CaptureService.sources import LatestFrame, SyntheticSource, MP4Source, VideoFrame
+import io
+from unittest import mock
+
+from CaptureService.sources import LatestFrame, SyntheticSource, MP4Source, StreamSource, VideoFrame
 from CaptureService.telemetry import DjiMini4KAdapter, TelemetryProvider
 from CaptureService.transport import CONNECTED, HEADER, MOCK_TELEMETRY, SIMULATED, VideoFrameTransport, qpc
 
@@ -48,6 +51,9 @@ class ConfigurationTests(unittest.TestCase):
                         {'mapping': '../oops'}, {'source': 'mp4', 'mp4': 'missing.mp4'},
                         {'source': 'android', 'mock_telemetry': True}, {'mock_telemetry': 'false'},
                         {'decoder': 'unsupported'}, {'fly_package': 'x; reboot'},
+                        {'source': 'stream'}, {'source': 'stream', 'url': 'file:///etc/passwd'},
+                        {'source': 'stream', 'url': 'rtsp://user:pass@host/x'},
+                        {'source': 'stream', 'url': 'rtsp://host/x', 'mock_telemetry': True},
                         {'latency_ms': 5000, 'width': 3840, 'height': 2160, 'fps': 120}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 replace(CaptureConfig(), **changes).validate()
@@ -155,6 +161,31 @@ class SourceTests(unittest.TestCase):
             finally:
                 source.close()
             self.assertFalse(source.thread.is_alive())
+
+
+    def test_stream_source_low_latency_and_end_of_stream(self):
+        class FakeProcess:
+            def __init__(self, args, **kwargs):
+                FakeProcess.args = args
+                self.stdout = io.BytesIO(b'')   # upstream session ended immediately
+            def poll(self):
+                return 0
+        c = config(source='stream', url='rtsp://127.0.0.1:8554/station')
+        self.assertFalse(c.mock_telemetry)
+        with mock.patch('CaptureService.sources.subprocess.Popen', FakeProcess):
+            source = StreamSource(c)
+            try:
+                source.thread.join(2)
+                with self.assertRaises(RuntimeError) as ended:
+                    source.read(.2)
+                self.assertIn('Network stream ended', str(ended.exception))
+            finally:
+                source.close()
+        args = FakeProcess.args
+        self.assertIn('nobuffer', args)
+        self.assertEqual(args[args.index('-rtsp_transport')+1], 'tcp')
+        self.assertEqual(args[args.index('-i')+1], 'rtsp://127.0.0.1:8554/station')
+        self.assertNotIn('-stream_loop', args)   # live: never loop or replay
 
 
 @unittest.skipUnless(os.name == 'nt', 'Windows named memory transport')

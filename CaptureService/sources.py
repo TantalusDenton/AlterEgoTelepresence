@@ -75,15 +75,14 @@ class SyntheticSource:
         self.closed = True
 
 
-class MP4Source(LatestFrame):
-    def __init__(self, config):
+class FFmpegSource(LatestFrame):
+    """Decodes an FFmpeg input to BGRA on a reader thread; the consumer takes the latest frame only."""
+    failure = "FFmpeg stopped. See Saved/ffmpeg.log."
+
+    def __init__(self, config, input_args):
         super().__init__()
         self.config = config
-        if not Path(config.mp4).is_file():
-            raise ValueError("MP4 file does not exist")
-        # Input read is paced. Output reader runs separately; consumer takes latest only.
-        args = [config.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
-                "-stream_loop", "-1", "-re", "-i", str(Path(config.mp4).resolve()),
+        args = [config.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *input_args,
                 "-an", "-sn", "-vf",
                 f"fps={config.fps},scale={config.width}:{config.height}:force_original_aspect_ratio=decrease,"
                 f"pad={config.width}:{config.height}:(ow-iw)/2:(oh-ih)/2:black",
@@ -110,7 +109,7 @@ class MP4Source(LatestFrame):
                     count = self.process.stdout.readinto(view[offset:])
                     if not count:
                         if not self.closed:
-                            raise RuntimeError("FFmpeg stopped. See Saved/ffmpeg.log; check the selected MP4.")
+                            raise RuntimeError(self.failure)
                         return
                     offset += count
                 if offset == size:
@@ -130,6 +129,33 @@ class MP4Source(LatestFrame):
         self.thread.join(3)
         self.process.stdout.close()
         self.log.close()
+
+
+class MP4Source(FFmpegSource):
+    failure = "FFmpeg stopped. See Saved/ffmpeg.log; check the selected MP4."
+
+    def __init__(self, config):
+        if not Path(config.mp4).is_file():
+            raise ValueError("MP4 file does not exist")
+        # Input read is paced (-re) and looped.
+        super().__init__(config, ["-stream_loop", "-1", "-re", "-i", str(Path(config.mp4).resolve())])
+
+
+class StreamSource(FFmpegSource):
+    """Live network stream, e.g. the go2rtc RTSP restream of the Station camera.
+
+    Low-latency flags: no input buffering, frames dropped rather than queued. When the
+    upstream session ends (Ring live view ends after a few minutes) FFmpeg exits and the
+    service marks the feed unavailable and reconnects; nothing is replayed.
+    """
+    failure = "Network stream ended or is unreachable. See Saved/ffmpeg.log."
+
+    def __init__(self, config):
+        args = ["-fflags", "nobuffer", "-flags", "low_delay", "-analyzeduration", "500000",
+                "-probesize", "500000"]
+        if config.url.lower().startswith(("rtsp://", "rtsps://")):
+            args += ["-rtsp_transport", "tcp", "-timeout", "5000000"]
+        super().__init__(config, args + ["-i", config.url])
 
 
 class WindowsCaptureSource(LatestFrame):

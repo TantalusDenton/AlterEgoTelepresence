@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alterego-station"
+version = "0.1.0"
+description = "AlterEgo Station backend: Klipper/Moonraker motion, Arduino gripper, cameras, VR control API"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<0.116",
+  "uvicorn[standard]>=0.32,<0.33",
+  "httpx>=0.28,<0.29",
+  "pyserial>=3.5,<4",
+]
+
+[project.scripts]
+alterego-station = "alterego_station.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["alterego_station*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

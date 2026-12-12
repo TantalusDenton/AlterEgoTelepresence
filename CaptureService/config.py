@@ -19,6 +19,7 @@ class CaptureConfig:
     scrcpy: str = "scrcpy"
     ffmpeg: str = "ffmpeg"
     mp4: str = ""
+    url: str = ""
     codec: str = "h264"
     bitrate: int = 8000000
     decoder: str = "auto"
@@ -32,8 +33,8 @@ class CaptureConfig:
     mock_telemetry: bool = False
 
     def validate(self):
-        if self.source not in {"synthetic", "mp4", "android"}:
-            raise ValueError("source must be synthetic, mp4 or android")
+        if self.source not in {"synthetic", "mp4", "android", "stream"}:
+            raise ValueError("source must be synthetic, mp4, android or stream")
         for name, lo, hi in (("width", 64, 3840), ("height", 64, 2160),
                              ("fps", 1, 120), ("stale_ms", 100, 10000),
                              ("latency_ms", 0, 5000), ("bitrate", 100000, 100000000)):
@@ -58,12 +59,16 @@ class CaptureConfig:
             raise ValueError("mapping must contain 1-80 letters, digits, dots, underscores or hyphens")
         if not isinstance(self.fly_package, str) or not re.fullmatch(r"[A-Za-z0-9_.]+", self.fly_package):
             raise ValueError("Invalid Android package identifier")
-        for name in ("serial", "adb", "scrcpy", "ffmpeg", "mp4"):
+        for name in ("serial", "adb", "scrcpy", "ffmpeg", "mp4", "url"):
             if not isinstance(getattr(self, name), str):
                 raise ValueError(f"{name} must be a string")
         for name in ("adb", "scrcpy", "ffmpeg"):
             if not getattr(self, name).strip():
                 raise ValueError(f"{name} executable cannot be empty")
+        if self.source == "stream" and not re.fullmatch(r"(rtsps?|https?|srt)://[^\s@]+", self.url):
+            raise ValueError("stream url must be rtsp://, rtsps://, http(s):// or srt:// without embedded credentials")
+        if self.source in {"android", "stream"} and self.mock_telemetry:
+            raise ValueError("Mock telemetry is allowed only with simulated sources")
         if self.source == "mp4" and not Path(self.mp4).is_file():
             raise ValueError("Select an existing local MP4 file")
         if self.latency_ms:

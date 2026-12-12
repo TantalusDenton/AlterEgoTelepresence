@@ -1,4 +1,4 @@
-param([string]$EngineRoot, [switch]$InstallTools, [switch]$InstallCaptureDeps)
+param([string]$EngineRoot, [switch]$InstallTools, [switch]$InstallCaptureDeps, [switch]$InstallStationDeps)
 . (Join-Path $PSScriptRoot 'common.ps1')
 Set-Location -LiteralPath $RepoRoot
 $python = Get-Python
@@ -10,6 +10,10 @@ $python = Get-Python
 if ($InstallCaptureDeps) {
     Write-Host 'Installing pinned Windows Graphics Capture wrapper, NumPy and OpenCV into .venv (about 60 MB download).'
     Invoke-Checked $python @('-m', 'pip', 'install', '-r', 'CaptureService\requirements.txt')
+}
+if ($InstallStationDeps) {
+    Write-Host 'Installing pinned AlterEgo Station backend dependencies into .venv (for -StationSim and tests).'
+    Invoke-Checked $python @('-m', 'pip', 'install', '-r', 'StationService\requirements-dev.txt')
 }
 if ($InstallTools) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'Install Windows App Installer for winget, or add official adb/scrcpy downloads to PATH.' }

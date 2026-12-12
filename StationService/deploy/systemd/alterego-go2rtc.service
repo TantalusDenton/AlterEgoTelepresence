@@ -1,0 +1,21 @@
+[Unit]
+Description=go2rtc media server for the AlterEgo Station camera (Ring / USB webcam / test pattern)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alterego
+Group=alterego
+SupplementaryGroups=video
+EnvironmentFile=/etc/alterego-station/station.env
+ExecStart=/opt/alterego-station/bin/go2rtc -config /etc/alterego-station/go2rtc.yaml
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/alterego-station
+
+[Install]
+WantedBy=multi-user.target

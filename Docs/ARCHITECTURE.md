@@ -73,3 +73,43 @@ can attach behind these interfaces. Flight control requires a separate explicit
 capability; none is provided for Mini 4K. Old `apps/` experiments are isolated.
 
 See [the wire ABI](../Shared/PROTOCOL.md) and [setup](SETUP.md).
+
+## Two bodies: AlterEgo Drone and AlterEgo Station
+
+The VR app starts on a **home screen** with two cards. It is a world-space UMG panel, used with the
+Touch laser + trigger or with the mouse. Every body implements `IAlterEgoBody` (`AlterEgoBody.h`), which
+advertises capability flags: Video, Telemetry, MotionControl, Manipulator, Health and Simulation. The UI
+shows only the controls a body advertises.
+
+- `FAlterEgoSession` keeps at most one body active. Selecting a body, or returning home, first deactivates
+  the previous one.
+- Deactivating the Station sends `station.stop` and `release_control` and resets client teleop.
+- **Drone** (`FDroneBody`): wraps the existing `FDjiMini4KAdapter`. Video and health only, no motion control.
+  The original DJI screen, HUD, modes and key bindings are kept in their own input context.
+- **Station** (`FStationBody`): a converted Ender-3 with a servo gripper and a camera. Each layer has its own file:
+  - `StationClient` is the WebSocket, lease and heartbeat layer.
+  - `StationTeleop` is the pure input-to-intent logic (unit tested).
+  - `StationScreenWidget` draws the video, HUD and workspace map.
+  - `StationProtocol` parses telemetry and builds messages.
+
+Station video uses the same latest-frame shared-memory transport with its own mapping,
+`AlterEgoStation.Video.v1`. On Windows, CaptureService's `stream` source pulls the go2rtc RTSP feed
+(or `synthetic` for sim). The Station screen never shows DJI telemetry, and the drone screen never shows
+Station telemetry.
+
+```text
+Station: Ring cloud live view / USB webcam -> go2rtc (Linux) -RTSP over Tailscale-> CaptureService stream
+         -> AlterEgoStation.Video.v1 -> Unreal Station screen
+Control: Touch/keyboard -> StationTeleop -> WebSocket v1 (Tailscale) -> alterego-station (FastAPI)
+         -> Moonraker -> Klipper -> SKR Mini E3 V3      |  -> USB serial -> Arduino gripper (servo + HX711)
+```
+
+Safety is layered:
+
+- **Client**: no stream without the dead-man, camera, focus and tracking. An explicit stop is sent on release.
+- **Server**: lease, sequence and TTL checks, gate checks every 40 ms, and a local timeout stop.
+- **Klipper**: homing and limits, and `M112` for the E-stop.
+- **Arduino**: host watchdog, force limit, stall and overcurrent handling.
+
+See [Station protocol](../Shared/STATION_PROTOCOL.md), [StationService](../StationService/README.md),
+[commissioning](STATION_COMMISSIONING.md) and [hardware tests](STATION_HARDWARE_TEST.md).
