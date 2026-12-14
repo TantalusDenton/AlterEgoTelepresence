@@ -252,3 +252,31 @@ def test_v4l2_missing_device_is_unavailable():
                        transport=httpx.MockTransport(lambda r: httpx.Response(500)))
     st = asyncio.run(cam.refresh())
     assert st.state == "UNAVAILABLE" and "not present" in st.message and st.label == "USB WEBCAM (FALLBACK)"
+
+
+def test_gripper_console_sends_one_framed_command_and_reports_reply():
+    import argparse
+    from alterego_station.__main__ import _gripper
+    from alterego_station.gripper import protocol
+
+    class Port:
+        def __init__(self, reply_ok=True):
+            self.sent = b""
+            self.reply_ok = reply_ok
+            self.lines = []
+
+        def write(self, data):
+            self.sent += data
+            body = "!1 OK CALIBRATE_SCALE" if self.reply_ok else "!1 ERR CALIBRATE_SCALE HX_UNAVAILABLE"
+            self.lines = [f"#STATUS pos=-1*{protocol.crc8(b'#STATUS pos=-1'):02X}\n".encode(),
+                          f"{body}*{protocol.crc8(body.encode()):02X}\n".encode()]
+
+        def readline(self):
+            return self.lines.pop(0) if self.lines else b""
+
+    args = argparse.Namespace(command="calibrate_scale", arg=["500"], port="x", baud=115200)
+    port = Port()
+    assert _gripper(args, transport=port) == 0
+    assert port.sent == protocol.encode(1, "CALIBRATE_SCALE", "500")
+    assert _gripper(args, transport=Port(reply_ok=False)) == 1
+    assert _gripper(argparse.Namespace(command="MOVE_Z", arg=[], port="x", baud=1), transport=Port()) == 2

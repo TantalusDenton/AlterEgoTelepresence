@@ -53,8 +53,9 @@ Watch the first homing and E-stop (Touch **A** or **Esc**) at the first sign of 
 
 ## 4. Gripper current test (before any closed-loop grip)
 
-1. Flash `Firmware/AlterEgoGripper`. Run `HELLO` through the service log, or with
-   `python -c "import serial…"` while the service is stopped.
+1. Flash `Firmware/AlterEgoGripper`. Stop the service (`sudo systemctl stop alterego-station`) and check the link:
+   `sudo -u alterego /opt/alterego-station/venv/bin/python -m alterego_station gripper --port /dev/serial/by-id/<arduino> HELLO`.
+   The same `gripper` command sends `SET_GRIP 1000`, `RELEASE`, `CALIBRATE_ZERO`, `CALIBRATE_SCALE 500` and `READ_FORCE` below.
 2. Put a multimeter (10 A range) in series with the servo V+.
 3. Open and close with no load and record the running current.
 4. Block the jaws with a wooden spacer and command a close for at most 2 s. Record the **stall current**.

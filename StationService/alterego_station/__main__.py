@@ -53,6 +53,35 @@ def _calibrate(args) -> int:
     return 0
 
 
+def _gripper(args, transport=None) -> int:
+    """Send one framed command to the gripper Arduino and print the reply.
+
+    Local commissioning only: stop alterego-station first so it does not share the port.
+    """
+    from .gripper import protocol
+    if transport is None:
+        import serial  # pyserial
+        transport = serial.Serial(args.port, args.baud, timeout=0.3)
+        import time
+        time.sleep(2.0)  # most Arduinos reset when the port opens
+    command = args.command.upper()
+    if command not in protocol.COMMANDS:
+        print(f"unknown command {command}; one of: {', '.join(sorted(protocol.COMMANDS))}", file=sys.stderr)
+        return 2
+    seq = 1
+    transport.write(protocol.encode(seq, command, *args.arg))
+    for _ in range(20):
+        line = transport.readline()
+        if not line:
+            continue
+        frame = protocol.decode(line)
+        if frame and frame.kind == "reply" and frame.seq == seq:
+            print(line.decode("ascii", "replace").strip())
+            return 0 if frame.ok else 1
+    print("no reply from the gripper (check the port, baud and that the firmware is flashed)", file=sys.stderr)
+    return 1
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="alterego_station")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -72,6 +101,11 @@ def main(argv=None) -> int:
     cal.add_argument("--min-tip-z", type=float)
     cal.add_argument("--validate", action="store_true")
     cal.add_argument("--by")
+    grip = sub.add_parser("gripper", help="send one command to the gripper Arduino (commissioning; stop the service first)")
+    grip.add_argument("--port", required=True, help="/dev/serial/by-id/... path of the Arduino")
+    grip.add_argument("--baud", type=int, default=115200)
+    grip.add_argument("command", help="HELLO, GET_STATUS, READ_FORCE, CALIBRATE_ZERO, CALIBRATE_SCALE, SET_GRIP, RELEASE, ...")
+    grip.add_argument("arg", nargs="*", help="command argument, e.g. grams for CALIBRATE_SCALE")
     args = parser.parse_args(argv)
     try:
         if args.cmd == "serve":
@@ -81,8 +115,10 @@ def main(argv=None) -> int:
             cfg.server.host, cfg.server.port = args.host, args.port
             cfg.server.allow_unauthenticated_sim = args.no_auth
             return _serve(cfg.validate())
+        if args.cmd == "gripper":
+            return _gripper(args)
         return _calibrate(args)
-    except (ConfigError, OSError) as exc:
+    except (ConfigError, OSError, ValueError) as exc:
         print(f"alterego_station: {exc}", file=sys.stderr)
         return 2
 

@@ -73,6 +73,7 @@ Copy `out/klipper.bin` to the SD card as `firmware.bin` and power-cycle.
 python -m alterego_station serve --config /etc/alterego-station/station.toml   # systemd does this
 python -m alterego_station sim --no-auth            # simulated robot on 127.0.0.1:8765 (dev / Windows)
 python -m alterego_station calibrate --show         # local-only calibration tool, see commissioning doc
+python -m alterego_station gripper --port /dev/serial/by-id/<arduino> HELLO   # one gripper command (service stopped)
 ```
 
 ## Camera (Ring) – honest limitations
@@ -96,7 +97,7 @@ On Windows, the VR PC pulls the feed with
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q          # 52 tests, all hardware mocked (fake Moonraker, fake serial, fake go2rtc)
+pytest -q          # 53 tests, all hardware mocked (fake Moonraker, fake serial, fake go2rtc)
 ```
 
 Hardware acceptance is a separate, manual checklist: `../Docs/STATION_HARDWARE_TEST.md`.

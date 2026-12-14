@@ -1,4 +1,4 @@
-"""AlterEgo gripper serial protocol v1 (see Firmware/AlterEgoGripper/PROTOCOL.md).
+"""AlterEgo gripper serial protocol v1 (see Firmware/README.md).
 
 Line framing, ASCII, max 63 characters before the newline:
 
