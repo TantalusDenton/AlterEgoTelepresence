@@ -1,4 +1,4 @@
-"""CLI: ``serve``, ``sim`` (no hardware) and the local-only ``calibrate`` command."""
+"""CLI: ``serve``, ``sim`` (no hardware), the local-only ``calibrate`` and ``gripper`` commands."""
 from __future__ import annotations
 
 import argparse
@@ -91,6 +91,8 @@ def main(argv=None) -> int:
     sim.add_argument("--host", default="127.0.0.1")
     sim.add_argument("--port", type=int, default=8765)
     sim.add_argument("--no-auth", action="store_true", help="accept clients without a token (simulation only)")
+    sim.add_argument("--camera-host", default="",
+                     help="camera host health URL to monitor, e.g. http://127.0.0.1:8780 (default: not monitored)")
     cal = sub.add_parser("calibrate", help="local-only travel limits and gripper-tip offset")
     cal.add_argument("--calibration", default="/var/lib/alterego-station/calibration.json")
     cal.add_argument("--show", action="store_true")
@@ -114,6 +116,7 @@ def main(argv=None) -> int:
             cfg = StationConfig.simulated()
             cfg.server.host, cfg.server.port = args.host, args.port
             cfg.server.allow_unauthenticated_sim = args.no_auth
+            cfg.camera_host.url = args.camera_host
             return _serve(cfg.validate())
         if args.cmd == "gripper":
             return _gripper(args)

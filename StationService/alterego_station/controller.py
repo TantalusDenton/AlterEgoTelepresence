@@ -1,8 +1,12 @@
 """Station safety controller: lease, gating, watchdogs and the motion stream.
 
 Everything that can move hardware goes through ``StationController``. The control
-loop runs locally on the Linux server, so loss of the network, the client, the
+loop runs locally on the control host (Pi 2), so loss of the network, the client, the
 dead-man switch or fresh video stops motion here, independently of Unreal.
+
+Runs on the control host (Raspberry Pi 2). Stepper timing stays on the printer
+board (Klipper MCU) and the gripper Arduino; this process only sends commands.
+The camera host is optional and can only block motion, never delay a stop.
 """
 from __future__ import annotations
 
@@ -15,7 +19,7 @@ import secrets
 import time
 
 from . import PROTOCOL_VERSION, __version__
-from .camera import CameraAdapter, CameraStatus
+from .camera_link import CameraLink
 from .config import Calibration, StationConfig
 from .coords import (Vec3, limit_velocity_at_bounds, machine_in_limits, operator_to_machine_velocity,
                      pose, tip_bed_to_machine)
@@ -79,7 +83,7 @@ class Snapshot:
 
 class StationController:
     def __init__(self, cfg: StationConfig, motion: MotionBackend, gripper: GripperBackend,
-                 camera: CameraAdapter, calibration: Calibration, clock=time.monotonic):
+                 camera: CameraLink, calibration: Calibration, clock=time.monotonic):
         self.cfg, self.motion, self.gripper, self.camera = cfg, motion, gripper, camera
         self.cal = calibration
         self.clock = clock
@@ -92,8 +96,6 @@ class StationController:
         self.estop = EStop()
         self.homing_task: asyncio.Task | None = None
         self.homing_error = ""
-        self.camera_status = CameraStatus(kind=camera.kind, label="", state="UNAVAILABLE")
-        self.last_camera_poll = -1e9
         self.armed = False
         self.gate_reasons: list[str] = ["NO_LEASE"]
         self.was_streaming = False
@@ -108,6 +110,7 @@ class StationController:
     async def start(self) -> None:
         await self.motion.start()
         await self.gripper.start()
+        await self.camera.start()
         # Never home or move on startup: the operator must request homing explicitly.
         self._task = asyncio.create_task(self._loop(), name="station-control")
         log.info("station controller started", extra={"event": "start", "calibrated": self.cal.validated})
@@ -353,10 +356,12 @@ class StationController:
         await self._safe(self.gripper.stop())
 
     # ---- gating and the control tick -------------------------------------------
-    def _camera_ok(self, session: ClientSession | None) -> list[str]:
+    def _camera_ok(self, session: ClientSession | None, now: float) -> list[str]:
         reasons = []
-        if not self.camera_status.live and not self.cfg.camera.alternate_validated:
-            reasons.append("CAMERA_UNAVAILABLE")
+        # Cached camera-host result only; never awaits the camera host.
+        host_block = self.camera.block_reason(now)
+        if host_block and not self.cfg.camera_host.alternate_validated:
+            reasons.append(host_block)
         if session is None or not session.video_fresh or \
                 session.video_age_ms > self.cfg.teleop.max_client_video_age_ms:
             reasons.append("CLIENT_VIDEO_STALE")
@@ -378,7 +383,7 @@ class StationController:
             common.append("COMMAND_STALE")
         elif not v.deadman:
             common.append("DEADMAN")
-        common += self._camera_ok(session)
+        common += self._camera_ok(session, now)
         motion = list(common)
         ms = self.motion.state
         if self.homing_task and not self.homing_task.done():
@@ -396,13 +401,6 @@ class StationController:
         now = self.clock()
         await self.motion.refresh()
         await self.gripper.refresh()
-        if now - self.last_camera_poll >= self.cfg.camera.poll_s:
-            self.last_camera_poll = now
-            try:
-                self.camera_status = await self.camera.refresh()
-            except Exception as exc:  # noqa: BLE001
-                self.camera_status = CameraStatus(kind=self.camera.kind, label="", state="UNAVAILABLE",
-                                                  message=str(exc))
         if self.lease and self._lease_expired(now):
             await self._release("lease expired (no heartbeat)")
         motion_block, grip_block = self.compute_gate(now)
@@ -456,7 +454,8 @@ class StationController:
 
     # ---- telemetry ---------------------------------------------------------------
     def health(self) -> dict:
-        ms, gs, cs = self.motion.state, self.gripper.state, self.camera_status
+        ms, gs = self.motion.state, self.gripper.state
+        cv = self.camera.view()
 
         def h(ok: bool, state: str, message: str = "") -> dict:
             return {"ok": ok, "state": state, "message": message}
@@ -470,7 +469,7 @@ class StationController:
             "force_sensor": h(gs.connected and gs.force_healthy and not gs.force_saturated,
                               "saturated" if gs.force_saturated else ("ok" if gs.force_healthy else "fault"),
                               gs.fault),
-            "camera": h(cs.live, cs.state, cs.message),
+            "camera": h(cv["live"] or not cv["monitored"], cv["state"], cv["message"]),
             "network": h(net_ok, "operator_connected" if net_ok else "no_active_operator"),
         }
 
@@ -484,7 +483,7 @@ class StationController:
             return "HOMING"
         if ms.state not in ("ready",):
             return "FAULT"
-        if not self.camera_status.live and not self.cfg.camera.alternate_validated:
+        if self.camera.block_reason(self.clock()) and not self.cfg.camera_host.alternate_validated:
             return "CAMERA_UNAVAILABLE"
         if not ms.homed:
             return "ONLINE"
@@ -521,7 +520,7 @@ class StationController:
                       "axis": "load-cell axis only", "raw": gs.force_raw, "saturated": gs.force_saturated,
                       "healthy": gs.force_healthy, "calibrated": gs.force_calibrated,
                       "rated_n": self.cfg.gripper.rated_load_n, "limit_n": self.cfg.gripper.max_force_n},
-            "camera": self.camera_status.to_dict(),
+            "camera": self.camera.view(),
             "health": self.health(),
             "lease": {"held": self.lease is not None,
                       "mine": bool(self.lease and sid and self.lease.session_id == sid),

@@ -1,0 +1,22 @@
+[Unit]
+Description=go2rtc media server for the AlterEgo Station camera (USB webcam / Ring / test pattern)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alterego
+Group=alterego
+# render: VAAPI/V4L2 M2M hardware encoders; video: webcams and NVIDIA device nodes
+SupplementaryGroups=video render
+EnvironmentFile=/etc/alterego-camera/camera.env
+ExecStart=/opt/alterego-camera/bin/go2rtc -config /etc/alterego-camera/go2rtc.yaml
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/alterego-camera
+
+[Install]
+WantedBy=multi-user.target

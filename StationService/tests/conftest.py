@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from alterego_station.camera import SimCamera  # noqa: E402
+from alterego_station.camera_link import StaticCameraLink  # noqa: E402
 from alterego_station.config import Calibration, StationConfig  # noqa: E402
 from alterego_station.controller import StationController  # noqa: E402
 from alterego_station.gripper import SimGripper  # noqa: E402
@@ -32,11 +32,10 @@ class Rig:
         self.cfg = StationConfig.simulated()
         self.motion = SimMotion(self.cfg.teleop, homing_s=0.5, clock=self.clock)
         self.gripper = SimGripper(clock=self.clock)
-        self.camera = SimCamera(clock=self.clock)
+        self.camera = StaticCameraLink(clock=self.clock)
         cal = Calibration()
         cal.validated, cal.validated_by = validated, "test"
         self.ctl = StationController(self.cfg, self.motion, self.gripper, self.camera, cal, clock=self.clock)
-        self.cfg.camera.poll_s = 0.0
         self.sid = self.ctl.open_session("tester").session_id
         self.lease = None
         self.seq = 0

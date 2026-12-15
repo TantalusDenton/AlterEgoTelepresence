@@ -1,5 +1,5 @@
-"""Camera adapters. Video itself is served by go2rtc (RTSP :8554/<stream>);
-these adapters own health, freshness and honest labelling."""
+"""Camera sources on the camera host. Video itself is served by go2rtc
+(RTSP :8554/<stream>); these adapters own health, freshness and honest labelling."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 class CameraStatus:
     kind: str                     # ring | v4l2 | sim
     label: str
+    eye: str = "mono"             # mono | left | right (stereo pair)
     state: str = "UNAVAILABLE"    # LIVE | IDLE | STARTING | EXPIRED | UNAVAILABLE
     live: bool = False
     simulated: bool = False
@@ -45,17 +46,20 @@ class SimCamera(CameraAdapter):
     """No hardware. The Windows client renders a labelled synthetic pattern."""
     kind = "sim"
 
-    def __init__(self, stream: str = "station_cam", clock=time.monotonic):
+    def __init__(self, stream: str = "station_cam", clock=time.monotonic, eye: str = "mono"):
         self.clock = clock
         self.expired = False
         self.stream = stream
+        self.eye = eye
 
     async def refresh(self) -> CameraStatus:
         if self.expired:
-            return CameraStatus(kind="sim", label="SIMULATED CAMERA", state="EXPIRED", simulated=True,
-                                stream=self.stream, message="simulated live-view expiry")
-        return CameraStatus(kind="sim", label="SIMULATED CAMERA", state="LIVE", live=True, simulated=True,
-                            last_frame_age_s=0.0, stream=self.stream, rtsp_path=f"/{self.stream}")
+            return CameraStatus(kind="sim", label="SIMULATED CAMERA", eye=self.eye, state="EXPIRED",
+                                simulated=True, stream=self.stream, message="simulated live-view expiry",
+                                monoscopic=self.eye == "mono")
+        return CameraStatus(kind="sim", label="SIMULATED CAMERA", eye=self.eye, state="LIVE", live=True,
+                            simulated=True, last_frame_age_s=0.0, stream=self.stream,
+                            rtsp_path=f"/{self.stream}", monoscopic=self.eye == "mono")
 
 
 def _sum_bytes(node) -> int:
@@ -82,8 +86,8 @@ class Go2rtcCamera(CameraAdapter):
 
     def __init__(self, kind: str, go2rtc_url: str, stream: str, stale_s: float = 3.0,
                  label: str = "", device: str = "", transport: httpx.AsyncBaseTransport | None = None,
-                 clock=time.monotonic):
-        self.kind, self.stream, self.stale_s, self.device = kind, stream, stale_s, device
+                 clock=time.monotonic, eye: str = "mono"):
+        self.kind, self.stream, self.stale_s, self.device, self.eye = kind, stream, stale_s, device, eye
         self.label = label or {"ring": "RING DOORBELL (LIVE VIEW)", "v4l2": "USB WEBCAM (FALLBACK)"}.get(kind, kind)
         self.client = httpx.AsyncClient(base_url=go2rtc_url, timeout=httpx.Timeout(2.0), transport=transport)
         self.clock = clock
@@ -95,9 +99,9 @@ class Go2rtcCamera(CameraAdapter):
         await self.client.aclose()
 
     def _status(self, state: str, message: str = "", age: float | None = None) -> CameraStatus:
-        return CameraStatus(kind=self.kind, label=self.label, state=state, live=state == "LIVE",
-                            last_frame_age_s=age, stream=self.stream, rtsp_path=f"/{self.stream}",
-                            message=message)
+        return CameraStatus(kind=self.kind, label=self.label, eye=self.eye, state=state,
+                            live=state == "LIVE", last_frame_age_s=age, stream=self.stream,
+                            rtsp_path=f"/{self.stream}", message=message, monoscopic=self.eye == "mono")
 
     async def refresh(self) -> CameraStatus:
         if self.kind == "v4l2" and self.device and not os.path.exists(self.device):
@@ -136,8 +140,14 @@ class Go2rtcCamera(CameraAdapter):
         return self._status("STARTING", "waiting for first frames from the producer", age)
 
 
-def make_camera(cfg) -> CameraAdapter:
-    if cfg.kind == "sim":
-        return SimCamera(cfg.stream)
-    device = os.environ.get("ALTEREGO_V4L2_DEVICE", "") if cfg.kind == "v4l2" else ""
-    return Go2rtcCamera(cfg.kind, cfg.go2rtc_url, cfg.stream, cfg.stale_s, cfg.label, device)
+def make_sources(cfg) -> list[CameraAdapter]:
+    """One adapter per published stream: one for mono, two for a stereo pair."""
+    cam = cfg.camera
+    streams = cfg.stream_names()
+    eyes = ["mono"] if len(streams) == 1 else ["left", "right"]
+    if cfg.simulation or cam.kind == "sim":
+        return [SimCamera(name, eye=eye) for name, eye in zip(streams, eyes)]
+    devices = [os.environ.get(cam.device_env, ""), os.environ.get(cam.right_device_env, "")] \
+        if cam.kind == "v4l2" else ["", ""]
+    return [Go2rtcCamera(cam.kind, cfg.go2rtc.url, name, cam.stale_s, cam.label, dev, eye=eye)
+            for name, eye, dev in zip(streams, eyes, devices)]

@@ -120,11 +120,15 @@ void ATelepresencePawn::BeginPlay()
 
 void ATelepresencePawn::ConfigureStation()
 {
-    // Saved/station.json (git-ignored): {"url": "ws://<tailscale-ip>:8765/api/v1/ws", "token": "...", "operator": "..."}
+    // Saved/station.json (git-ignored):
+    //   {"control_host": "<pi tailscale name>", "camera_host": "<camera pc tailscale name>", "token": "...", "operator": "..."}
+    // ("url": "ws://host:8765/api/v1/ws" from the single-host setup still works.)
+    // Hosts may be overridden with -AEStationControlHost= / -AEStationCameraHost= / -AEStationHost=.
     // The token is never accepted on the command line, where other processes could read it.
     FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../../Saved/station.json"));
     FParse::Value(FCommandLine::Get(), TEXT("AEStationConfig="), Path);
-    FString Url, Token, Operator = FPlatformProcess::UserName();
+    AEStation::FEndpointInputs In;
+    FString Token, Operator = FPlatformProcess::UserName();
     FString Json;
     if (FFileHelper::LoadFileToString(Json, *Path))
     {
@@ -132,15 +136,22 @@ void ATelepresencePawn::ConfigureStation()
         auto Reader = TJsonReaderFactory<>::Create(Json);
         if (FJsonSerializer::Deserialize(Reader, O) && O.IsValid())
         {
-            O->TryGetStringField(TEXT("url"), Url);
+            if (!O->TryGetStringField(TEXT("control_url"), In.JsonUrl)) O->TryGetStringField(TEXT("url"), In.JsonUrl);
+            O->TryGetStringField(TEXT("control_host"), In.JsonControlHost);
+            O->TryGetStringField(TEXT("camera_host"), In.JsonCameraHost);
             O->TryGetStringField(TEXT("token"), Token);
             O->TryGetStringField(TEXT("operator"), Operator);
         }
     }
-    FParse::Value(FCommandLine::Get(), TEXT("AEStationUrl="), Url);
-    if (Url.IsEmpty()) Url = TEXT("ws://127.0.0.1:8765/api/v1/ws");   // local simulator default
-    StationClient->Configure(Url, Token, Operator);
-    UE_LOG(LogAlterEgo, Log, TEXT("Station backend: %s (token %s)"), *Url, Token.IsEmpty() ? TEXT("not set") : TEXT("set"));
+    FParse::Value(FCommandLine::Get(), TEXT("AEStationUrl="), In.CmdUrl);
+    FParse::Value(FCommandLine::Get(), TEXT("AEStationControlHost="), In.CmdControlHost);
+    FParse::Value(FCommandLine::Get(), TEXT("AEStationCameraHost="), In.CmdCameraHost);
+    FParse::Value(FCommandLine::Get(), TEXT("AEStationHost="), In.CmdHost);
+    StationEndpoints = AEStation::ResolveEndpoints(In);
+    StationClient->Configure(StationEndpoints.ControlUrl, Token, Operator);
+    UE_LOG(LogAlterEgo, Log, TEXT("Station control: %s | camera host: %s%s (token %s)"), *StationEndpoints.ControlUrl,
+        *StationEndpoints.CameraHost, StationEndpoints.bSplit ? TEXT(" [split]") : TEXT(""),
+        Token.IsEmpty() ? TEXT("not set") : TEXT("set"));
 }
 
 // ---------------------------------------------------------------------------
@@ -558,7 +569,7 @@ void ATelepresencePawn::TickStation(double NowS, float DeltaSeconds)
     Ctx.bHomed = bFreshTelemetry && T.Homed();
     Ctx.bEStopLatched = T.bEStop;
     Ctx.bVideoFresh = bVideoFresh;
-    Ctx.bCameraLive = bFreshTelemetry && T.bCameraLive;
+    Ctx.bCameraLive = bFreshTelemetry && T.CameraGateOk();
     Ctx.bFocused = bFocused;
     Ctx.bTracking = bTracking;
     LastTeleop = Teleop.Update(In, Ctx, NowS);
@@ -580,7 +591,8 @@ void ATelepresencePawn::TickStation(double NowS, float DeltaSeconds)
     if (!StationClient->IsConnected()) Critical.Add(TEXT("STATION BACKEND OFFLINE"));
     else if (!bFreshTelemetry) Critical.Add(TEXT("BACKEND TELEMETRY STALE"));
     if (T.bEStop) Critical.Add(TEXT("EMERGENCY STOP LATCHED"));
-    if (!bVideoFresh || (bFreshTelemetry && !T.bCameraLive)) Critical.Add(TEXT("CAMERA UNAVAILABLE"));
+    if (!bVideoFresh || (bFreshTelemetry && !T.CameraGateOk()))
+        Critical.Add(bFreshTelemetry && !T.bCameraHostReachable ? TEXT("CAMERA HOST UNREACHABLE") : TEXT("CAMERA UNAVAILABLE"));
     if (bFreshTelemetry && T.bForceSaturated) Critical.Add(TEXT("FORCE SENSOR SATURATED"));
     if (bFreshTelemetry && !T.bGripperConnected) Critical.Add(TEXT("GRIPPER (ARDUINO) DISCONNECTED"));
     if (!bTracking) Critical.Add(TEXT("TRACKING LOST - MOTION STOPPED"));
@@ -617,6 +629,8 @@ void ATelepresencePawn::TickStation(double NowS, float DeltaSeconds)
     Hud += FString::Printf(TEXT("Health: motion %s | arduino %s | force %s | camera %s | network %s\n"),
         *HealthText(TEXT("motor_controller")), *HealthText(TEXT("arduino")), *HealthText(TEXT("force_sensor")),
         *HealthText(TEXT("camera")), *HealthText(TEXT("network")));
+    Hud += FString::Printf(TEXT("Hosts: control %s | camera %s%s\n"), *StationEndpoints.ControlHost, *StationEndpoints.CameraHost,
+        StationEndpoints.bSplit ? TEXT(" (split)") : TEXT(""));
     Hud += FString::Printf(TEXT("Camera: %s %s %s | Lease: %s | E-stop: %s\n"), *T.CameraKind, *T.CameraState, *T.CameraMessage,
         StationClient->LeaseHeld() ? TEXT("held") : TEXT("not held"), T.bEStop ? *(TEXT("LATCHED ") + T.EStopReason) : TEXT("clear"));
     if (!LastTeleop.bArmed)

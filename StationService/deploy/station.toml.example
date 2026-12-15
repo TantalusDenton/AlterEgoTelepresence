@@ -1,9 +1,11 @@
-# /etc/alterego-station/station.toml - AlterEgo Station hardware configuration.
+# /etc/alterego-station/station.toml - AlterEgo Station CONTROL HOST (Raspberry Pi 2).
+# Motion (Moonraker -> Klipper -> SKR over USB) and the gripper Arduino (USB serial) only.
+# Video runs on the camera host (a separate Linux PC, see StationCamera/). Placeholders only.
 calibration_path = "/var/lib/alterego-station/calibration.json"
 
 [server]
-# Bind to this server's Tailscale IPv4 (tailscale ip -4), never 0.0.0.0 on a public interface.
-host = "TAILSCALE_IPV4"   # placeholder: replace with `tailscale ip -4`; the service will not bind until you do
+# Bind to the Pi's Tailscale IPv4 (tailscale ip -4), never 0.0.0.0 on a public interface.
+host = "PI_TAILSCALE_IPV4"   # placeholder: replace with `tailscale ip -4`; the service will not bind until you do
 port = 8765
 token_env = "ALTEREGO_STATION_TOKEN"
 telemetry_hz = 15.0
@@ -22,11 +24,14 @@ baud = 115200
 max_force_n = 4.0      # firmware stops closing above this on the load-cell axis
 rated_load_n = 9.81    # 1 kg bar load cell rating (not a grip-force rating)
 
-[camera]
-kind = "ring"          # ring | v4l2 | sim
-go2rtc_url = "http://127.0.0.1:1984"
-stream = "station_cam"
-rtsp_port = 8554
+[camera_host]
+# Optional health link to the camera PC over the wired Ethernet link. Leave url empty
+# to rely only on the VR client's video-freshness report. When set, a dead view or a
+# camera host that stops answering blocks motion; it can never enable motion.
+url = "http://CAMERA_LINK_IPV4:8780"   # placeholder: the camera PC's address on the wired link
+token_env = "ALTEREGO_CAMERA_TOKEN"
+poll_s = 1.0
+timeout_s = 1.0
 stale_s = 3.0
 alternate_validated = false
 

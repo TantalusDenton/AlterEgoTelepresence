@@ -3,6 +3,7 @@
 #include "GameFramework/Pawn.h"
 #include "AlterEgoBodies.h"
 #include "StationTeleop.h"
+#include "StationProtocol.h"
 #include "TelepresencePawn.generated.h"
 
 class UCameraComponent;
@@ -113,6 +114,7 @@ private:
     FTeleopCommand LastTeleop;
     int32 HomeFocus = 0;
     bool bStationHud = true;
+    AEStation::FEndpoints StationEndpoints;
     float KeyboardGrip = 0;
     double StartS = 0, SelectedAtS = 0, LastPositionLogS = 0;
     FString AutoSelect, ScreenshotPath;

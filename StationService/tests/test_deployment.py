@@ -60,6 +60,7 @@ def test_systemd_units_never_auto_home_and_restart_safely():
 def test_example_config_loads_and_hardware_requires_by_id_port(tmp_path):
     cfg = StationConfig.load(ROOT / "deploy" / "station.toml.example")
     assert cfg.motion.kind == "moonraker" and cfg.gripper.port.startswith("/dev/serial/by-id/")
+    assert cfg.camera_host.url.startswith("http://") and "8780" in cfg.camera_host.url
     bad = tmp_path / "bad.toml"
     bad.write_text('[gripper]\nkind = "arduino"\nport = ""\n')
     try:
@@ -83,3 +84,57 @@ def test_logging_scrubs_credentials():
     rec = logging.makeLogRecord({"msg": "token=hunter2", "levelname": "INFO", "name": "x"})
     out = json.loads(JsonFormatter().format(rec))
     assert "hunter2" not in out["msg"]
+
+
+def test_legacy_camera_section_is_rejected_with_a_pointer(tmp_path):
+    old = tmp_path / "old.toml"
+    old.write_text('[camera]\nkind = "ring"\n')
+    try:
+        StationConfig.load(old)
+        raise AssertionError("expected ConfigError")
+    except ConfigError as exc:
+        assert "camera_host" in str(exc)
+
+
+# ---- Raspberry Pi 2 control host -------------------------------------------------
+# Packages verified to install from piwheels/PyPI as cp311 linux_armv7l or pure-Python wheels.
+PI_OK = {"starlette", "uvicorn", "websockets", "httpx", "pyserial"}
+
+
+def _requirements():
+    names = []
+    for line in (ROOT / "requirements.txt").read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if line:
+            names.append(line)
+    return names
+
+
+def test_pi2_requirements_are_light_and_pinned():
+    reqs = _requirements()
+    assert reqs, "requirements.txt is empty"
+    for req in reqs:
+        assert "==" in req, f"{req} is not pinned"
+        name = req.split("==")[0].lower()
+        assert "[" not in name, f"{req}: extras pull compiled packages (uvloop, httptools, watchfiles)"
+        assert name in PI_OK, f"{name} not verified on armv7"
+    pyproject = (ROOT / "pyproject.toml").read_text().lower()
+    for heavy in ("fastapi", "pydantic", "uvicorn[standard]", "opencv", "numpy", "av"):
+        assert f'"{heavy}' not in pyproject, heavy
+
+
+def test_control_host_has_no_video_code():
+    text = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "alterego_station").rglob("*.py")).lower()
+    for word in ("go2rtc", "rtsp://", "v4l2", "import cv2", "ffmpeg", "from fastapi", "import fastapi"):
+        assert word not in text, word
+    assert not (ROOT / "alterego_station" / "camera").exists()
+
+
+def test_pi2_installer_and_unit():
+    inst = (ROOT / "deploy" / "install-pi2.sh").read_text()
+    assert "--only-binary=:all:" in inst and "piwheels" in inst
+    assert "go2rtc" not in inst and "video" not in inst.split("usermod")[1].split("\n")[0]
+    unit = (ROOT / "deploy" / "systemd" / "alterego-station.service").read_text()
+    assert "go2rtc" not in unit and "SupplementaryGroups=dialout\n" in unit and "MemoryMax=" in unit
+    env = (ROOT / "deploy" / "station.env.example").read_text()
+    assert "RING_" not in env and "ALTEREGO_CAMERA_TOKEN=" in env

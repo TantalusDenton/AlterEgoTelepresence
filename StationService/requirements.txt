@@ -1,5 +1,11 @@
-# Runtime (Python 3.11+). Pinned for reproducible installs; see constraints in pyproject.toml.
-fastapi==0.115.6
-uvicorn[standard]==0.32.1
+# Control host runtime (Raspberry Pi 2: ARMv7 32-bit, Raspberry Pi OS Bookworm, Python 3.11).
+# Pinned for reproducible installs. Every package is pure Python or has a cp311 linux_armv7l
+# wheel on piwheels (checked with: pip download --only-binary=:all: --platform linux_armv7l
+# --python-version 3.11 --extra-index-url https://www.piwheels.org/simple -r requirements.txt).
+# No FastAPI/pydantic (Rust extension), no uvicorn[standard] extras (uvloop/httptools/watchfiles)
+# and no video code: the camera runs on a separate Linux PC.
+starlette==0.41.3
+uvicorn==0.32.1
+websockets==14.1
 httpx==0.28.1
 pyserial==3.5

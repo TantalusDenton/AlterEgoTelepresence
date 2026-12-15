@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alterego-camera"
+version = "0.2.0"
+description = "AlterEgo Station camera host: go2rtc streams plus an authenticated health API"
+requires-python = ">=3.11"
+dependencies = [
+  "starlette>=0.41,<0.42",
+  "uvicorn>=0.32,<0.33",
+  "httpx>=0.28,<0.29",
+]
+
+[project.scripts]
+alterego-camera = "alterego_camera.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["alterego_camera*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

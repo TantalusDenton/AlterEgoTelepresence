@@ -1,0 +1,2 @@
+# Files that run or are read on Linux must keep LF line endings even in a Windows checkout.
+* text=auto eol=lf

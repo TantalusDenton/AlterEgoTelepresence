@@ -12,8 +12,9 @@ if ($InstallCaptureDeps) {
     Invoke-Checked $python @('-m', 'pip', 'install', '-r', 'CaptureService\requirements.txt')
 }
 if ($InstallStationDeps) {
-    Write-Host 'Installing pinned AlterEgo Station backend dependencies into .venv (for -StationSim and tests).'
+    Write-Host 'Installing pinned AlterEgo Station control-host and camera-host dependencies into .venv (for -StationSim and tests).'
     Invoke-Checked $python @('-m', 'pip', 'install', '-r', 'StationService\requirements-dev.txt')
+    Invoke-Checked $python @('-m', 'pip', 'install', '-r', 'StationCamera\requirements-dev.txt')
 }
 if ($InstallTools) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'Install Windows App Installer for winget, or add official adb/scrcpy downloads to PATH.' }

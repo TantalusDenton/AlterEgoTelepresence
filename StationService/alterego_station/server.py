@@ -1,7 +1,11 @@
-"""FastAPI app: authenticated WebSocket control/telemetry plus health endpoints.
+"""Starlette app: authenticated WebSocket control/telemetry plus health endpoints.
 
-Bind only to localhost or the Tailscale interface. Moonraker, Klipper, go2rtc's
-API and the Arduino are never proxied by this server.
+Runs on the control host (Raspberry Pi 2). Plain Starlette (no FastAPI) keeps
+pydantic (a compiled Rust extension) off the Pi; every dependency is pure Python
+or has an armv7 wheel on piwheels.
+
+Bind only to localhost or the Tailscale interface. Moonraker, Klipper, the camera
+host and the Arduino are never proxied by this server.
 """
 from __future__ import annotations
 
@@ -12,11 +16,14 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route, WebSocketRoute
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import PROTOCOL_VERSION, __version__
-from .camera import make_camera
+from .camera_link import make_camera_link
 from .config import Calibration, StationConfig
 from .controller import StationController
 from .gripper import SimGripper
@@ -40,7 +47,7 @@ def build_controller(cfg: StationConfig) -> StationController:
     cal = Calibration.load(Path(cfg.calibration_path)) if cfg.calibration_path else Calibration()
     if cfg.simulation and not cfg.calibration_path:
         cal.validated, cal.validated_by = True, "simulation"
-    return StationController(cfg, motion, gripper, make_camera(cfg.camera), cal)
+    return StationController(cfg, motion, gripper, make_camera_link(cfg.camera_host), cal)
 
 
 def _authorized(cfg: StationConfig, presented: str | None) -> bool:
@@ -56,11 +63,11 @@ def _bearer(value: str | None) -> str | None:
     return None
 
 
-def create_app(cfg: StationConfig, controller: StationController | None = None) -> FastAPI:
+def create_app(cfg: StationConfig, controller: StationController | None = None) -> Starlette:
     ctl = controller or build_controller(cfg)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(app):
         if not cfg.token() and not (cfg.simulation and cfg.server.allow_unauthenticated_sim):
             log.error("no API token configured (%s); all clients will be rejected", cfg.server.token_env)
         await ctl.start()
@@ -69,30 +76,25 @@ def create_app(cfg: StationConfig, controller: StationController | None = None) 
         finally:
             await ctl.close()
 
-    app = FastAPI(title="AlterEgo Station", version=__version__, lifespan=lifespan,
-                  docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.controller = ctl
-
-    @app.get("/healthz")
-    async def healthz():
+    async def healthz(request: Request):
         # Liveness only; no device details without authentication.
-        return {"ok": True, "protocol": PROTOCOL_VERSION}
+        return JSONResponse({"ok": True, "protocol": PROTOCOL_VERSION, "role": "control"})
 
-    @app.get("/api/v1/status")
-    async def status(authorization: str | None = Header(default=None)):
-        if not _authorized(cfg, _bearer(authorization)):
-            raise HTTPException(401, "unauthorized")
-        return ctl.telemetry()
+    def _denied(request: Request) -> JSONResponse | None:
+        if _authorized(cfg, _bearer(request.headers.get("authorization"))):
+            return None
+        return JSONResponse({"detail": "unauthorized"}, status_code=401)
 
-    @app.get("/api/v1/health")
-    async def health(authorization: str | None = Header(default=None)):
-        if not _authorized(cfg, _bearer(authorization)):
-            raise HTTPException(401, "unauthorized")
+    async def status(request: Request):
+        return _denied(request) or JSONResponse(ctl.telemetry())
+
+    async def health(request: Request):
+        if denied := _denied(request):
+            return denied
         h = ctl.health()
         return JSONResponse({"state": ctl.station_state(), "health": h},
                             status_code=200 if h["motor_controller"]["ok"] else 503)
 
-    @app.websocket("/api/v1/ws")
     async def ws(socket: WebSocket):
         await socket.accept()
         session = None
@@ -160,4 +162,8 @@ def create_app(cfg: StationConfig, controller: StationController | None = None) 
             if session:
                 await ctl.close_session(session.session_id)
 
+    app = Starlette(routes=[Route("/healthz", healthz), Route("/api/v1/status", status),
+                            Route("/api/v1/health", health), WebSocketRoute("/api/v1/ws", ws)],
+                    lifespan=lifespan)
+    app.state.controller = ctl
     return app

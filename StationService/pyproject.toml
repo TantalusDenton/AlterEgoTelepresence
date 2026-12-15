@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "alterego-station"
-version = "0.1.0"
-description = "AlterEgo Station backend: Klipper/Moonraker motion, Arduino gripper, cameras, VR control API"
+version = "0.2.0"
+description = "AlterEgo Station control host (Raspberry Pi 2): Klipper/Moonraker motion, Arduino gripper, VR control API"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi>=0.115,<0.116",
-  "uvicorn[standard]>=0.32,<0.33",
+  "starlette>=0.41,<0.42",
+  "uvicorn>=0.32,<0.33",
+  "websockets>=14,<15",
   "httpx>=0.28,<0.29",
   "pyserial>=3.5,<4",
 ]

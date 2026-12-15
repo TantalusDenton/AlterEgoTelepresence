@@ -1,0 +1,28 @@
+# /etc/alterego-camera/camera.toml - AlterEgo Station camera host (regular Linux PC).
+# The Pi 2 control host polls this service over the wired Ethernet link; the VR PC
+# pulls RTSP video from go2rtc over Tailscale. Placeholders only: replace them.
+
+[server]
+# This PC's address on the wired link to the Pi 2 (`ip -4 addr` on the link NIC).
+host = "CAMERA_LINK_IPV4"   # placeholder; the service will not bind until you replace it
+port = 8780
+token_env = "ALTEREGO_CAMERA_TOKEN"
+log_level = "INFO"
+
+[go2rtc]
+url = "http://127.0.0.1:1984"   # go2rtc API stays on localhost
+rtsp_port = 8554                # go2rtc RTSP, bound to this PC's Tailscale IP in go2rtc.yaml
+
+[camera]
+kind = "v4l2"            # v4l2 (USB webcam) | ring | sim
+stream = "station_cam"
+layout = "mono"          # mono | stereo_pair (publishes station_cam_left / station_cam_right)
+encoder = "software"     # software | vaapi (Intel/AMD) | nvenc (NVIDIA) | v4l2m2m | passthrough (camera H.264, and Ring)
+width = 1280
+height = 720
+fps = 30
+input_format = "mjpeg"
+device_env = "ALTEREGO_V4L2_DEVICE"            # by-id path lives in camera.env
+right_device_env = "ALTEREGO_V4L2_DEVICE_RIGHT" # second camera of a stereo pair
+stale_s = 3.0
+poll_s = 1.0

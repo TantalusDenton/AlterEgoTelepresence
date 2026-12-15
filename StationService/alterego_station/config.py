@@ -1,6 +1,7 @@
 """Station configuration.
 
-Settings come from a TOML file (see deploy/station.toml.example) plus environment
+Control host (Raspberry Pi 2) settings. No video settings live here: the camera
+runs on a separate Linux PC (StationCamera/). Settings come from a TOML file (see deploy/station.toml.example) plus environment
 variables for secrets. Calibration is a separate JSON file that can only be written
 locally with ``python -m alterego_station calibrate``: the network API never
 changes travel limits or tip offsets.
@@ -129,15 +130,20 @@ class MotionConfig:
 
 
 @dataclass
-class CameraConfig:
-    kind: str = "sim"                # sim | ring | v4l2
-    go2rtc_url: str = "http://127.0.0.1:1984"
-    stream: str = "station_cam"      # go2rtc stream name, published as RTSP :8554/<stream>
-    rtsp_port: int = 8554
-    stale_s: float = 3.0
+class CameraHostConfig:
+    """Optional health link to the camera host (a separate Linux PC that serves the video).
+
+    Empty ``url`` = not monitored: the server gate then relies on the client's
+    video-freshness report only. When set, the camera host can block motion
+    (dead view, or no answer for ``stale_s``) but never enable it.
+    """
+    url: str = ""                    # e.g. http://CAMERA_LINK_IPV4:8780 over the wired link
+    token_env: str = "ALTEREGO_CAMERA_TOKEN"
     poll_s: float = 1.0
-    label: str = ""
-    # Alternate validated camera allows motion while the primary is unavailable.
+    timeout_s: float = 1.0
+    stale_s: float = 3.0
+    # A validated alternate view (e.g. the operator standing at the machine) lets motion
+    # continue while the camera host reports the primary camera unavailable.
     alternate_validated: bool = False
 
 
@@ -156,7 +162,7 @@ class StationConfig:
     server: ServerConfig = field(default_factory=ServerConfig)
     motion: MotionConfig = field(default_factory=MotionConfig)
     gripper: GripperConfig = field(default_factory=GripperConfig)
-    camera: CameraConfig = field(default_factory=CameraConfig)
+    camera_host: CameraHostConfig = field(default_factory=CameraHostConfig)
     teleop: TeleopConfig = field(default_factory=TeleopConfig)
     calibration_path: str = "/var/lib/alterego-station/calibration.json"
     simulation: bool = False
@@ -166,8 +172,11 @@ class StationConfig:
             raise ConfigError("motion.kind must be sim or moonraker")
         if self.gripper.kind not in {"sim", "arduino"}:
             raise ConfigError("gripper.kind must be sim or arduino")
-        if self.camera.kind not in {"sim", "ring", "v4l2"}:
-            raise ConfigError("camera.kind must be sim, ring or v4l2")
+        ch = self.camera_host
+        if ch.url and not ch.url.startswith(("http://", "https://")):
+            raise ConfigError("camera_host.url must be http(s)://host:port")
+        if not (0 < ch.timeout_s <= 2.0 and 0 < ch.poll_s <= 5.0 and ch.timeout_s <= ch.stale_s <= 10.0):
+            raise ConfigError("camera_host timing out of range (timeout <= 2 s, stale_s <= 10 s)")
         if self.gripper.kind == "arduino" and not self.gripper.port:
             raise ConfigError("gripper.port is required (use /dev/serial/by-id/...)")
         if not 0 < self.gripper.max_force_n <= self.gripper.rated_load_n:
@@ -199,7 +208,10 @@ class StationConfig:
         data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
         cfg = cls()
         sections = {"server": cfg.server, "motion": cfg.motion, "gripper": cfg.gripper,
-                    "camera": cfg.camera, "teleop": cfg.teleop}
+                    "camera_host": cfg.camera_host, "teleop": cfg.teleop}
+        if "camera" in data:
+            raise ConfigError("[camera] moved to the camera host (StationCamera/). On the control host use "
+                              "[camera_host] url = \"http://CAMERA_LINK_IPV4:8780\" (or leave it out)")
         for key, value in data.items():
             if key in sections:
                 if not isinstance(value, dict):

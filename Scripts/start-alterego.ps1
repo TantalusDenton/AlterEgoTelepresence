@@ -1,16 +1,20 @@
 # One-shot launcher for the AlterEgo VR app (home screen: AlterEgo Drone / AlterEgo Station).
 # Drone: wireless ADB -> capture service (android) -> Unreal. Video only; fly with the physical RC-N1.
-# Station: optional camera feed (go2rtc RTSP) and/or a local simulated Station backend.
+# Station: control host (Raspberry Pi 2: lease, motion, gripper) and camera host (Linux PC: go2rtc RTSP),
+# or a local simulation of both. Hosts are Tailscale names/IPs; never commit real ones.
 # Usage:
 #   .\Scripts\start-alterego.ps1                         # auto-detect wireless phone (as before)
 #   .\Scripts\start-alterego.ps1 -Serial PHONE_IP:DEBUG_PORT
 #   .\Scripts\start-alterego.ps1 -Desktop                # no headset (-nohmd)
-#   .\Scripts\start-alterego.ps1 -StationSim             # + simulated Station backend and camera
-#   .\Scripts\start-alterego.ps1 -StationCamera rtsp://STATION_TAILSCALE_HOST:8554/station_cam
+#   .\Scripts\start-alterego.ps1 -StationSim             # + simulated control host, camera host and feed (one PC)
+#   .\Scripts\start-alterego.ps1 -StationControlHost PI_TAILSCALE_HOST -StationCameraHost CAMERA_TAILSCALE_HOST
+#   .\Scripts\start-alterego.ps1 -StationHost STATION_TAILSCALE_HOST   # old single-host setup (both on one box)
+#   .\Scripts\start-alterego.ps1 -StationCamera rtsp://CAMERA_TAILSCALE_HOST:8554/station_cam   # explicit feed URL
 #   .\Scripts\start-alterego.ps1 -SkipDrone -StationSim  # no phone needed
 #   .\Scripts\start-alterego.ps1 -Body station           # skip the home screen
 param([string]$Serial, [switch]$Desktop, [switch]$Panel, [switch]$SkipDrone, [switch]$StationSim,
-      [string]$StationCamera, [ValidateSet('', 'drone', 'station')][string]$Body = '')
+      [string]$StationCamera, [string]$StationControlHost, [string]$StationCameraHost, [string]$StationHost,
+      [ValidateSet('', 'drone', 'station')][string]$Body = '')
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $Root
@@ -23,10 +27,36 @@ $procs = @()
 $stationOpts = @()
 
 if ($StationSim) {
-    Write-Host '== Starting simulated AlterEgo Station backend (127.0.0.1 only) ==' -ForegroundColor Cyan
-    $procs += Start-Process -FilePath $py -ArgumentList @('-m', 'alterego_station', 'sim', '--no-auth', '--port', '8765') `
+    if ($StationControlHost -or $StationCameraHost -or $StationHost) {
+        Write-Host 'Note: -StationSim runs everything on this PC; the host options are ignored.' -ForegroundColor Yellow
+    }
+    # Same split as the real robot, as two local processes: camera host first, then the control host
+    # that monitors it over HTTP (the Pi 2 <-> camera PC Ethernet link in hardware).
+    Write-Host '== Starting simulated Station camera host (127.0.0.1:8780) ==' -ForegroundColor Cyan
+    $procs += Start-Process -FilePath $py -ArgumentList @('-m', 'alterego_camera', 'sim', '--no-auth', '--port', '8780') `
+        -WorkingDirectory (Join-Path $Root 'StationCamera') -PassThru -WindowStyle Minimized
+    Write-Host '== Starting simulated Station control host (127.0.0.1:8765) ==' -ForegroundColor Cyan
+    $procs += Start-Process -FilePath $py -ArgumentList @('-m', 'alterego_station', 'sim', '--no-auth', '--port', '8765',
+        '--camera-host', 'http://127.0.0.1:8780') `
         -WorkingDirectory (Join-Path $Root 'StationService') -PassThru -WindowStyle Minimized
-    $stationOpts += '-AEStationUrl=ws://127.0.0.1:8765/api/v1/ws'
+    $stationOpts += @('-AEStationUrl=ws://127.0.0.1:8765/api/v1/ws', '-AEStationCameraHost=127.0.0.1')
+} else {
+    # Split setup: the control host falls back to -StationHost; the camera host falls back to
+    # -StationHost, then the control host (old single-host setup), then Saved/station.json.
+    $ctlHost = if ($StationControlHost) { $StationControlHost } else { $StationHost }
+    $camHost = if ($StationCameraHost) { $StationCameraHost } elseif ($StationHost) { $StationHost } else { $StationControlHost }
+    if (-not $camHost -and -not $StationCamera) {
+        $stationJson = Join-Path $Root 'Saved\station.json'
+        if (Test-Path $stationJson) {
+            $sj = Get-Content $stationJson -Raw | ConvertFrom-Json
+            if ($sj.camera_host) { $camHost = $sj.camera_host }
+        }
+    }
+    if ($ctlHost) { $stationOpts += "-AEStationControlHost=$ctlHost" }
+    if ($camHost) {
+        $stationOpts += "-AEStationCameraHost=$camHost"
+        if (-not $StationCamera) { $StationCamera = "rtsp://${camHost}:8554/station_cam" }
+    }
 }
 if ($StationCamera -or $StationSim) {
     $camArgs = @('-m', 'CaptureService', '--config', "`"$(Join-Path $Root 'Config\station-camera.json')`"", '--headless')

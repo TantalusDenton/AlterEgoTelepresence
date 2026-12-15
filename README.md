@@ -20,7 +20,9 @@ The same VR app now opens on a **home screen**:
 
 - **AlterEgo Drone**: the DJI experience above, unchanged.
 - **AlterEgo Station**: a converted Ender-3 (Klipper on an SKR Mini E3 V3) with an Arduino servo gripper,
-  an HX711 load cell and a Ring or USB camera. A Linux server runs it, reached over Tailscale.
+  an HX711 load cell and a USB or Ring camera. Two hosts run it, reached over Tailscale: a **Raspberry Pi 2**
+  (control: lease, motion via Klipper, gripper) and a **Linux PC** (camera: go2rtc video). They are wired
+  together by Ethernet. See [the split setup](Docs/STATION_SPLIT.md).
 
 Return home from either body by holding **B** or **Left Menu**, or pressing **Backspace**.
 Switching bodies always stops Station motion and releases its control lease.
@@ -28,6 +30,7 @@ Switching bodies always stops Station motion and releases its control lease.
 ```powershell
 .\Scripts\setup.ps1 -InstallStationDeps
 .\Scripts\start-alterego.ps1 -SkipDrone -StationSim -Desktop   # whole Station in simulation, no hardware
+.\Scripts\start-alterego.ps1 -SkipDrone -StationControlHost PI_TAILSCALE_HOST -StationCameraHost CAMERA_TAILSCALE_HOST
 ```
 
 Station controls:
@@ -38,7 +41,8 @@ Station controls:
 - **Keyboard**: Space is the dead-man, WASD moves X/Y, Q/E moves Z, `[` `]` drive the jaws, Ctrl is precision.
   Esc or P is E-stop. Hold T to reset, hold G to home, H toggles the HUD.
 
-Read: [StationService](StationService/README.md), [protocol](Shared/STATION_PROTOCOL.md),
+Read: [split setup](Docs/STATION_SPLIT.md), [StationService](StationService/README.md) (Pi 2),
+[StationCamera](StationCamera/README.md) (camera PC), [protocol](Shared/STATION_PROTOCOL.md),
 [firmware](Firmware/README.md), [commissioning](Docs/STATION_COMMISSIONING.md), and the
 [hardware tests](Docs/STATION_HARDWARE_TEST.md), all still unverified on real hardware.
 
@@ -105,7 +109,8 @@ and the exact [hardware test procedure](Docs/HARDWARE_TEST.md).
 | `CaptureService/` | Windows capture, supervision, simulation, desktop panel |
 | `Unreal/AlterEgoDrone/` | C++ UE project, OpenXR, Enhanced Input, curved UMG video |
 | `Shared/` | Versioned shared-memory protocol and C++ ABI; Station WebSocket protocol |
-| `StationService/` | Linux backend for AlterEgo Station (FastAPI, Klipper/Moonraker, gripper, camera, systemd) |
+| `StationService/` | Station control host for the Raspberry Pi 2 (Starlette, Klipper/Moonraker, gripper, systemd) |
+| `StationCamera/` | Station camera host for a Linux PC (go2rtc streams, health API, systemd) |
 | `Firmware/` | Arduino gripper firmware (servo + HX711) and host tests |
 | `Tests/` | Automated tests and native/UI/WGC smoke checks |
 | `Scripts/` | Setup, build, launch and tests |

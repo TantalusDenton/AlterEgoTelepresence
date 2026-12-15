@@ -1,16 +1,31 @@
-# AlterEgo Station backend (Linux)
+# AlterEgo Station control host (Raspberry Pi 2)
 
-This is the robot side of **AlterEgo Station**, a converted Creality Ender-3 with a servo gripper and a
-camera. The operator drives it from the AlterEgo VR app on Windows. One Linux server (x86 or a Pi 4/5)
-runs everything:
+This is the robot side of **AlterEgo Station**, a converted Creality Ender-3 with a servo gripper. The
+operator drives it from the AlterEgo VR app on Windows. This service runs on the **control host**, a
+Raspberry Pi 2, together with Klipper's host process and Moonraker. The camera runs on a separate Linux
+PC (`../StationCamera`). See [the split setup](../Docs/STATION_SPLIT.md) for wiring and networking.
 
 ```
-Unreal (Windows, VR) ──Tailscale──► alterego-station (FastAPI, :8765) ──► Moonraker (127.0.0.1:7125) ──► Klipper ──USB──► SKR Mini E3 V3
-                     ◄─RTSP :8554── go2rtc ◄── Ring cloud live view │ USB webcam │ test pattern
-                                         alterego-station ──USB serial──► Arduino (servo + HX711)
+Unreal (Windows, VR) ──Tailscale──► alterego-station (Starlette, :8765) ──► Moonraker (127.0.0.1:7125) ──► klippy ──USB──► SKR Mini E3 V3
+        (on the Pi 2)                 alterego-station ──USB serial──► Arduino (servo + HX711)
+                                      alterego-station ──HTTP, wired Ethernet (optional)──► camera host :8780 (health only)
+Unreal ◄──RTSP :8554 over Tailscale── go2rtc on the camera host (never through the Pi)
 ```
 
-There is no ROS, broker, Kubernetes or cloud service of our own. The Raspberry Pi 2 is optional and not required.
+There is no ROS, broker, Kubernetes or cloud service of our own. Stepper timing stays on the SKR (Klipper
+MCU firmware) and the gripper loop on the Arduino; the Pi only sends commands.
+
+## Raspberry Pi 2 constraints
+
+- ARMv7 32-bit, 1 GB RAM, 100 Mbit Ethernet, no Wi-Fi. Use Raspberry Pi OS **Bookworm Lite (32-bit)**:
+  it ships Python 3.11, which this service needs.
+- Dependencies are deliberately light and pinned in `requirements.txt`: Starlette, uvicorn (no `[standard]`
+  extras), websockets, httpx and pyserial. Each is pure Python or has a `cp311 linux_armv7l` wheel on
+  piwheels; the installer uses `--only-binary=:all:` so nothing is compiled on the Pi. FastAPI/pydantic
+  (a Rust extension) are not used. `tests/test_deployment.py` enforces this list.
+- No video code runs here. The service uses about 50 MB of RAM; the unit caps it at 256 MB.
+- Klipper's host process on a Pi 2 is fine for three slow axes (Klipper recommends a Pi 3 or newer for fast
+  printing). Keep the Pi otherwise idle: no desktop, no camera, no OctoPrint.
 
 ## Safety model (read first)
 
@@ -19,47 +34,50 @@ There is no ROS, broker, Kubernetes or cloud service of our own. The Raspberry P
 - **No motion before homing**, and none outside the calibrated soft limits. The limits apply to the gripper tip,
   not only the toolhead.
 - **Only latest-value velocity streaming with dead-man and TTL.** The server stops motion by itself when commands,
-  heartbeats or client video go stale, so network loss stops the machine on the Linux side.
+  heartbeats or client video go stale, so network loss stops the machine on the Pi.
+- **The camera host can only block motion.** When `[camera_host] url` is set, a dead view or a camera host
+  that stops answering for 3 s blocks motion. Polling runs on its own task; stops never wait on it.
 - **Latching E-stop**: Klipper `M112` (`/printer/emergency_stop`) plus gripper STOP. A reset needs an explicit
   confirmation, and homing is required again afterwards.
 - **Klipper safety is not bypassed.** The config is motion-only: no `[extruder]`, no `[heater_bed]`. The heater and
   fan MOSFETs are pinned off with `static_digital_output`. **Never reconnect or energise the removed heater wiring.**
 - **Nothing is exposed publicly.**
   - Moonraker listens on 127.0.0.1.
-  - The Station API and the go2rtc RTSP feed bind to the Tailscale address.
-  - The go2rtc web UI stays on 127.0.0.1.
+  - The Station API binds to the Pi's Tailscale address.
+  - The camera host's health API needs its own bearer token (`ALTEREGO_CAMERA_TOKEN`).
   - The API needs a bearer token (`/healthz` excepted).
 - **Logs never contain credentials.** Logs are JSON, and tokens, refresh tokens and `Bearer …` values are scrubbed.
 
-## Install
+## Install (on the Pi 2)
 
 ```bash
-sudo apt install python3 python3-venv          # Python 3.11+
+sudo apt install git python3 python3-venv       # Python 3.11 (Bookworm)
 git clone <this repo> && cd AlterEgoTelepresence/StationService
-sudo ./deploy/install.sh --sim                  # try it with no hardware first
+sudo ./deploy/install-pi2.sh --sim              # try it with no hardware first
 curl http://127.0.0.1:8765/healthz
 ```
 
-For hardware, run `sudo ./deploy/install.sh` (keeps existing `/etc` files), then edit:
+For hardware, run `sudo ./deploy/install-pi2.sh` (keeps existing `/etc` files), then edit:
 
 - `/etc/alterego-station/station.toml`:
-  - `server.host` = `tailscale ip -4`
+  - `server.host` = the Pi's `tailscale ip -4`
   - `gripper.port` = `/dev/serial/by-id/...`
-  - `camera.kind`
-- `/etc/alterego-station/station.env`: holds the API token (generated by the installer) and the Ring credentials. Mode 640.
-- `/etc/alterego-station/go2rtc.yaml`: keep one producer for `station_cam`.
+  - `[camera_host] url` = `http://CAMERA_LINK_IPV4:8780`, or leave it empty to rely only on the client's video check
+- `/etc/alterego-station/station.env`: the API token (generated by the installer) and `ALTEREGO_CAMERA_TOKEN`
+  (copied from the camera PC). Mode 640.
 
-Then `sudo systemctl restart alterego-station alterego-go2rtc`.
+Then `sudo systemctl restart alterego-station`.
 
 Units (`deploy/systemd/`):
 
-- They restart on failure, run as the `alterego` user (groups dialout and video) with hardening options,
+- They restart on failure, run as the `alterego` user (group dialout) with hardening options and a memory cap,
   and wait for the network to be online.
 - A restart only reconnects. Machine state stays unhomed until the operator homes it again.
 
-Klipper and Moonraker are installed the normal way (e.g. KIAUH). Then copy `klipper/printer.cfg` and
-`klipper/moonraker.conf`, and set the `serial:` line to your `/dev/serial/by-id/usb-Klipper_stm32g0b1…` path.
-Flash Klipper for the SKR Mini E3 V3 with these `make menuconfig` settings:
+Klipper and Moonraker are installed on the Pi 2 the normal way (e.g. KIAUH on
+Raspberry Pi OS). Then copy `klipper/printer.cfg` and `klipper/moonraker.conf`, and set the `serial:` line to your
+`/dev/serial/by-id/usb-Klipper_stm32g0b1…` path. Flash Klipper for the SKR Mini E3 V3 with these
+`make menuconfig` settings (build it on the Pi or any Linux PC):
 
 - STM32G0B1 processor
 - 8 KiB bootloader
@@ -67,37 +85,30 @@ Flash Klipper for the SKR Mini E3 V3 with these `make menuconfig` settings:
 
 Copy `out/klipper.bin` to the SD card as `firmware.bin` and power-cycle.
 
+Marlin is not supported: this service streams short absolute moves through Moonraker and relies on
+Klipper's `M112` and look-ahead queue limits. A Marlin serial back end would need its own flow control and
+stop handling, so it was left out.
+
 ## Run modes
 
 ```bash
 python -m alterego_station serve --config /etc/alterego-station/station.toml   # systemd does this
 python -m alterego_station sim --no-auth            # simulated robot on 127.0.0.1:8765 (dev / Windows)
+python -m alterego_station sim --no-auth --camera-host http://127.0.0.1:8780   # also monitor a (simulated) camera host
 python -m alterego_station calibrate --show         # local-only calibration tool, see commissioning doc
 python -m alterego_station gripper --port /dev/serial/by-id/<arduino> HELLO   # one gripper command (service stopped)
 ```
 
-## Camera (Ring) – honest limitations
+## Camera
 
-- **There is no official Ring RTSP or continuous stream.** go2rtc's `ring:` source (v1.9.13+) uses Ring's
-  cloud *Live View* through an unofficial client:
-  - It needs Internet access, a Ring account refresh token and the device ID.
-  - Sessions end after about 10 minutes. Refresh tokens rotate and can expire.
-  - Ring can change or block the API at any time.
-- The Station reports `EXPIRED`/`UNAVAILABLE`, and the VR app shows **CAMERA UNAVAILABLE** and blocks motion.
-  It will not move until a fresh picture arrives again. Video is monoscopic, with no pan or tilt.
-- The supported fallback is a USB webcam (V4L2) through go2rtc. It needs no cloud and has lower latency.
-  `camera.alternate_validated` should only be set true after the commissioning check.
-- To get the token, run go2rtc's web UI over an SSH tunnel (`ssh -L 1984:127.0.0.1:1984 station`) and use its Ring
-  login, or the `ring-client-api` auth CLI. Put the result in `station.env`, never in a repository.
-
-On Windows, the VR PC pulls the feed with
-`.\Scripts\start-alterego.ps1 -StationCamera rtsp://<station-tailscale-ip>:8554/station_cam`.
+The camera, go2rtc, Ring credentials and hardware encoding all live on the camera host: see
+`../StationCamera/README.md`. In telemetry, `camera.monitored` says whether this control host watches it.
 
 ## Tests
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q          # 53 tests, all hardware mocked (fake Moonraker, fake serial, fake go2rtc)
+pytest -q          # 60 tests, all hardware mocked (fake Moonraker, fake serial, fake camera host)
 ```
 
 Hardware acceptance is a separate, manual checklist: `../Docs/STATION_HARDWARE_TEST.md`.

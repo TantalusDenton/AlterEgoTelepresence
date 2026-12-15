@@ -45,6 +45,53 @@ double Num(const TSharedPtr<FJsonObject>& O, const TCHAR* F, double Default = 0)
 }
 }
 
+FString HostOf(const FString& HostOrUrl)
+{
+    FString S = HostOrUrl.TrimStartAndEnd();
+    int32 Scheme = S.Find(TEXT("://"));
+    if (Scheme != INDEX_NONE) S.RightChopInline(Scheme + 3);
+    int32 Slash;
+    if (S.FindChar(TEXT('/'), Slash)) S.LeftInline(Slash);
+    if (S.StartsWith(TEXT("[")))   // [IPv6]:port
+    {
+        int32 Close;
+        return S.FindChar(TEXT(']'), Close) ? S.Mid(1, Close - 1) : S;
+    }
+    int32 Colon;
+    if (S.FindChar(TEXT(':'), Colon)) S.LeftInline(Colon);
+    return S;
+}
+
+namespace
+{
+FString ControlUrlFor(const FString& HostOrUrl)
+{
+    const FString S = HostOrUrl.TrimStartAndEnd();
+    if (S.StartsWith(TEXT("ws://")) || S.StartsWith(TEXT("wss://"))) return S;
+    const bool bHasPort = !S.StartsWith(TEXT("[")) && S.Contains(TEXT(":"));
+    return FString::Printf(TEXT("ws://%s%s/api/v1/ws"), *S,
+        bHasPort ? TEXT("") : *FString::Printf(TEXT(":%d"), DefaultControlPort));
+}
+}
+
+FEndpoints ResolveEndpoints(const FEndpointInputs& In)
+{
+    FEndpoints E;
+    if (!In.CmdUrl.IsEmpty()) E.ControlUrl = In.CmdUrl;
+    else if (!In.CmdControlHost.IsEmpty()) E.ControlUrl = ControlUrlFor(In.CmdControlHost);
+    else if (!In.CmdHost.IsEmpty()) E.ControlUrl = ControlUrlFor(In.CmdHost);
+    else if (!In.JsonUrl.IsEmpty()) E.ControlUrl = In.JsonUrl;
+    else if (!In.JsonControlHost.IsEmpty()) E.ControlUrl = ControlUrlFor(In.JsonControlHost);
+    else E.ControlUrl = ControlUrlFor(TEXT("127.0.0.1"));   // local simulator
+    E.ControlHost = HostOf(E.ControlUrl);
+    if (!In.CmdCameraHost.IsEmpty()) E.CameraHost = HostOf(In.CmdCameraHost);
+    else if (!In.CmdHost.IsEmpty()) E.CameraHost = HostOf(In.CmdHost);
+    else if (!In.JsonCameraHost.IsEmpty()) E.CameraHost = HostOf(In.JsonCameraHost);
+    else E.CameraHost = E.ControlHost;   // old single-host setup and the simulator
+    E.bSplit = E.CameraHost != E.ControlHost;
+    return E;
+}
+
 bool ParseTelemetry(const FString& Json, FTelemetry& Out)
 {
     TSharedPtr<FJsonObject> Root;
@@ -108,6 +155,9 @@ bool ParseTelemetry(const FString& Json, FTelemetry& Out)
         T.CameraMessage = Str(Cam, TEXT("message"));
         T.bCameraLive = Bool(Cam, TEXT("live"));
         T.bCameraSimulated = Bool(Cam, TEXT("simulated"));
+        T.bCameraMonitored = Bool(Cam, TEXT("monitored"), true);
+        T.bCameraHostReachable = Bool(Cam, TEXT("reachable"), true);
+        T.CameraHost = Str(Cam, TEXT("host"));
     }
     if (const auto Health = Obj(Root, TEXT("health")))
         for (const auto& Pair : Health->Values)

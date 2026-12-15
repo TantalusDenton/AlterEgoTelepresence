@@ -1,0 +1,33 @@
+# /etc/alterego-camera/go2rtc.yaml - go2rtc v1.9.14+ (native Ring source needs >= 1.9.13)
+# Generate the streams section for your camera.toml with:
+#   /opt/alterego-camera/venv/bin/python -m alterego_camera go2rtc-config --config /etc/alterego-camera/camera.toml
+# Exactly ONE producer should be active per stream; comment out the others.
+api:
+  listen: "127.0.0.1:1984"      # WebUI/API local only (SSH-tunnel it for Ring login)
+rtsp:
+  # Bind to this PC's Tailscale IP so only tailnet devices (the VR PC) can pull video.
+  listen: "CAMERA_TAILSCALE_IPV4:8554"   # placeholder: replace with `tailscale ip -4`
+webrtc:
+  listen: ""                    # not used by the Unreal client
+log:
+  level: info
+
+streams:
+  # 1) USB webcam (V4L2). Software H.264 encode; for hardware encode append one of
+  #    #hardware=vaapi (Intel/AMD), #hardware=cuda (NVIDIA NVENC), #hardware=v4l2m2m
+  station_cam:
+    - "ffmpeg:device?video=${ALTEREGO_V4L2_DEVICE}&input_format=mjpeg&video_size=1280x720&framerate=30#video=h264"
+
+  # 2) Ring Battery Doorbell via Ring's cloud Live View (on demand, ~10 min sessions).
+  # station_cam:
+  #   - "ring:?device_id=${RING_DEVICE_ID}&refresh_token=${RING_REFRESH_TOKEN}"
+
+  # 3) Stereo pair (camera.toml layout = "stereo_pair"): two synchronised-ish USB cameras.
+  # station_cam_left:
+  #   - "ffmpeg:device?video=${ALTEREGO_V4L2_DEVICE}&input_format=mjpeg&video_size=1280x720&framerate=30#video=h264"
+  # station_cam_right:
+  #   - "ffmpeg:device?video=${ALTEREGO_V4L2_DEVICE_RIGHT}&input_format=mjpeg&video_size=1280x720&framerate=30#video=h264"
+
+  # 4) Test pattern (simulation, clearly labelled):
+  # station_cam:
+  #   - "ffmpeg:virtual?video=testsrc&size=720#video=h264"

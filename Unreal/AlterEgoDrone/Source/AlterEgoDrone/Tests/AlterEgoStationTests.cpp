@@ -284,4 +284,73 @@ bool FAETelemetryParse::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAESplitCameraGate, "AlterEgo.Station.SplitHostCameraGate",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAESplitCameraGate::RunTest(const FString&)
+{
+    AEStation::FTelemetry T;
+    // Control host without a camera-host link: the backend camera check does not veto.
+    TestTrue(TEXT("parse unmonitored"), AEStation::ParseTelemetry(TEXT(R"({"v":1,"type":"station.telemetry",
+        "camera":{"state":"NOT_MONITORED","live":false,"monitored":false,"reachable":false}})"), T));
+    TestFalse(TEXT("unmonitored flag"), T.bCameraMonitored);
+    TestTrue(TEXT("unmonitored gate ok"), T.CameraGateOk());
+    // Monitored camera host that stopped answering: vetoes.
+    TestTrue(TEXT("parse unreachable"), AEStation::ParseTelemetry(TEXT(R"({"v":1,"type":"station.telemetry",
+        "camera":{"state":"UNREACHABLE","live":false,"monitored":true,"reachable":false,"host":"http://cam:8780"}})"), T));
+    TestFalse(TEXT("unreachable gate"), T.CameraGateOk());
+    TestFalse(TEXT("unreachable flag"), T.bCameraHostReachable);
+    // Old single-host server (no monitored field): live decides, as before.
+    TestTrue(TEXT("parse legacy"), AEStation::ParseTelemetry(TEXT(R"({"v":1,"type":"station.telemetry",
+        "camera":{"state":"EXPIRED","live":false}})"), T));
+    TestTrue(TEXT("legacy monitored"), T.bCameraMonitored);
+    TestFalse(TEXT("legacy expired vetoes"), T.CameraGateOk());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAEEndpoints, "AlterEgo.Station.EndpointResolution",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAEEndpoints::RunTest(const FString&)
+{
+    using namespace AEStation;
+    FEndpointInputs In;
+    FEndpoints E = ResolveEndpoints(In);
+    TestEqual(TEXT("sim default"), E.ControlUrl, FString(TEXT("ws://127.0.0.1:8765/api/v1/ws")));
+    TestEqual(TEXT("sim camera same host"), E.CameraHost, FString(TEXT("127.0.0.1")));
+    TestFalse(TEXT("sim not split"), E.bSplit);
+
+    In = FEndpointInputs();
+    In.CmdControlHost = TEXT("pi-control");
+    In.CmdCameraHost = TEXT("camera-pc");
+    E = ResolveEndpoints(In);
+    TestEqual(TEXT("split control url"), E.ControlUrl, FString(TEXT("ws://pi-control:8765/api/v1/ws")));
+    TestEqual(TEXT("split camera"), E.CameraHost, FString(TEXT("camera-pc")));
+    TestTrue(TEXT("split"), E.bSplit);
+
+    In = FEndpointInputs();
+    In.CmdHost = TEXT("station-box:9000");
+    E = ResolveEndpoints(In);
+    TestEqual(TEXT("single host keeps port"), E.ControlUrl, FString(TEXT("ws://station-box:9000/api/v1/ws")));
+    TestEqual(TEXT("single host camera"), E.CameraHost, FString(TEXT("station-box")));
+    TestFalse(TEXT("single host not split"), E.bSplit);
+
+    In = FEndpointInputs();
+    In.JsonUrl = TEXT("ws://legacy-host:8765/api/v1/ws");
+    E = ResolveEndpoints(In);
+    TestEqual(TEXT("legacy json url"), E.ControlUrl, In.JsonUrl);
+    TestEqual(TEXT("legacy camera falls back"), E.CameraHost, FString(TEXT("legacy-host")));
+
+    In.JsonCameraHost = TEXT("camera-pc");
+    In.CmdUrl = TEXT("ws://127.0.0.1:8765/api/v1/ws");
+    E = ResolveEndpoints(In);
+    TestEqual(TEXT("cmd url wins"), E.ControlUrl, In.CmdUrl);
+    TestEqual(TEXT("json camera host"), E.CameraHost, FString(TEXT("camera-pc")));
+
+    In = FEndpointInputs();
+    In.JsonControlHost = TEXT("pi-control");
+    In.CmdControlHost = TEXT("other-pi");
+    TestEqual(TEXT("cmd host beats json"), ResolveEndpoints(In).ControlHost, FString(TEXT("other-pi")));
+    TestEqual(TEXT("ipv6 host"), HostOf(TEXT("ws://[fd00::1]:8765/api/v1/ws")), FString(TEXT("fd00::1")));
+    return true;
+}
+
 #endif

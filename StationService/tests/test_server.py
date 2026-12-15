@@ -1,7 +1,7 @@
-"""WebSocket API end to end with the simulated backend (FastAPI TestClient)."""
+"""WebSocket API end to end with the simulated backend (Starlette TestClient)."""
 import time
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 import pytest
 
 from alterego_station.config import StationConfig
@@ -69,7 +69,7 @@ def test_full_session_acquire_home_move_release(client):
         welcome = recv_type(sock, "station.welcome")
         assert welcome["session_id"] and welcome["timeouts_ms"]["command"] <= 300
         tel = recv_type(sock, "station.telemetry")
-        assert tel["state"] in ("ONLINE", "CAMERA_UNAVAILABLE") and tel["camera"]["simulated"]
+        assert tel["state"] == "ONLINE" and tel["camera"]["state"] == "NOT_MONITORED"
         assert tel["capabilities"]["six_dof"] is False and tel["capabilities"]["wrist_rotation"] is False
         sock.send_json({"v": 1, "type": "station.acquire_control", "id": "a1"})
         ack = recv_type(sock, "ack")

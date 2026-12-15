@@ -1,0 +1,31 @@
+[Unit]
+Description=AlterEgo Station camera host health API (go2rtc stream status)
+Documentation=file:///opt/alterego-camera/README.md
+After=network-online.target alterego-go2rtc.service tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alterego
+Group=alterego
+SupplementaryGroups=video
+WorkingDirectory=/opt/alterego-camera
+EnvironmentFile=/etc/alterego-camera/camera.env
+ExecStart=/opt/alterego-camera/venv/bin/python -m alterego_camera serve --config /etc/alterego-camera/camera.toml
+Restart=on-failure
+RestartSec=3
+StartLimitIntervalSec=120
+StartLimitBurst=10
+TimeoutStopSec=10
+KillSignal=SIGINT
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/alterego-camera
+StateDirectory=alterego-camera
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,16 +1,16 @@
 [Unit]
-Description=AlterEgo Station control API (motion/gripper/camera health)
+Description=AlterEgo Station control API on the Raspberry Pi 2 (motion via Klipper, gripper Arduino)
 Documentation=file:///opt/alterego-station/README.md
-# Klipper/Moonraker and go2rtc are optional dependencies: the service starts,
-# reports them unhealthy and refuses motion until they are up.
-After=network-online.target moonraker.service alterego-go2rtc.service tailscaled.service
+# Klipper/Moonraker run on this Pi too. They and the camera host are optional
+# dependencies: the service starts, reports them unhealthy and refuses motion until they are up.
+After=network-online.target klipper.service moonraker.service tailscaled.service
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=alterego
 Group=alterego
-SupplementaryGroups=dialout video
+SupplementaryGroups=dialout
 WorkingDirectory=/opt/alterego-station
 EnvironmentFile=/etc/alterego-station/station.env
 # Never homes or moves on start; homing is an explicit, confirmed operator command.
@@ -27,6 +27,8 @@ ProtectHome=yes
 PrivateTmp=yes
 ReadWritePaths=/var/lib/alterego-station
 StateDirectory=alterego-station
+# Pi 2 has 1 GB shared with klippy and Moonraker; this service needs about 50 MB.
+MemoryMax=256M
 StandardOutput=journal
 StandardError=journal
 

@@ -1,6 +1,16 @@
 # AlterEgo Station protocol v1 (Unreal ↔ StationService)
 
-Transport: a WebSocket at `ws://<station-tailscale-address>:8765/api/v1/ws`, over the Tailscale tailnet
+The Station is split over two hosts:
+
+- **Control host**: a Raspberry Pi 2 running `alterego-station` (this protocol), Klipper's host
+  process and Moonraker. It owns the lease, auth, heartbeats, the stale-command stop, motion and the gripper.
+- **Camera host**: a Linux PC running go2rtc and `alterego-camera`. The VR PC pulls video from it
+  as RTSP at `rtsp://<camera-host>:8554/station_cam` (`station_cam_left`/`_right` for a stereo pair).
+  The video never passes through the control host.
+
+In simulation and in the old single-host setup both run on one machine, and nothing below changes.
+
+Transport: a WebSocket at `ws://<control-host-tailscale-address>:8765/api/v1/ws`, over the Tailscale tailnet
 only. Every message is a JSON object of at most 4 KiB. It carries `"v": 1` and a `type`. Messages
 with another `v` are ignored.
 
@@ -61,12 +71,13 @@ Motion stops when any of these happens:
 - The latest command is older than its TTL (≤ 200 ms).
 - The dead-man is false, or the stick is centred.
 - The heartbeat is older than 600 ms.
-- The client reports stale video (> 700 ms), lost focus or lost tracking.
-- The camera is unavailable.
+- The client reports stale video (> 700 ms), lost focus or lost tracking. This always applies.
+- The camera host is monitored and reports the view not live (`CAMERA_UNAVAILABLE`), or has not
+  answered for `camera_host.stale_s` (3 s, `CAMERA_HOST_UNREACHABLE`).
 - The lease is lost or the E-stop is latched.
 
 After the last command, the worst-case extra travel is bounded by TTL + lead + one segment (≈ 0.36 s × speed).
-This timeout runs on the Linux server and does not depend on the network.
+This timeout runs on the control host and does not depend on the network or on the camera host.
 
 Coordinate frames:
 
@@ -84,9 +95,30 @@ the gripper goes deeper over the object. Signs are set by `teleop.sign_*` and ch
 - **Position**: `position.machine[3]`, `position.tip_bed[3]`, `position.bed_world_y`, `limits.{x,y,z}`.
 - **Gripper**: `gripper.{connected, attached, position, opening_pct|null, fault}`.
 - **Force**: `force.{value_n|null, saturated, healthy, calibrated, limit_n, rated_n}`.
-- **Camera**: `camera.{kind, state, label, live, simulated, message}`.
+- **Camera**: `camera.{kind, state, label, live, simulated, message, layout, monitored, reachable, host,
+  report_age_s}`. `monitored: false` (state `NOT_MONITORED`) means the control host has no camera-host
+  link configured: then only the client's video freshness gates motion. A client that receives no
+  `monitored` field (an older single-host server) treats the camera as monitored.
 - **Health**: `health.{motor_controller, arduino, force_sensor, camera, network}.{ok, state, message}`.
 - **Control**: `lease.{held, mine, lease_id}`, `estop.{latched, reason}`, `capabilities`
   (`six_dof` and `wrist` are always false).
 
 The client treats telemetry older than 1 s as stale and disarms.
+
+## Camera host health API (control host → camera host)
+
+Plain HTTP on the wired Ethernet link between the Pi 2 and the camera PC, port 8780. The Pi polls it once
+a second with a 1 s timeout, on its own task: the control loop only reads the cached answer, so a slow or
+dead camera host can never delay a stop. The camera host can only **block** motion, never enable it.
+
+| Request | Auth | Reply |
+|---|---|---|
+| `GET /healthz` | none | `{"ok": true, "api": 1, "role": "camera"}`, no device details |
+| `GET /api/v1/camera` | `Authorization: Bearer <ALTEREGO_CAMERA_TOKEN>` | `camera.status` (below), 401 without the token |
+| `GET /api/v1/health` | same | `camera.status`, HTTP 200 when every stream is LIVE, else 503 |
+
+`camera.status`: `{"v":1, "type":"camera.status", "live", "state", "kind", "label", "simulated", "layout"
+(mono|stereo_pair), "encoder" (software|vaapi|nvenc|v4l2m2m|passthrough), "rtsp_port", "message",
+"poll_age_s", "streams":[{"stream", "eye" (mono|left|right), "state", "live", "last_frame_age_s",
+"rtsp_path", "monoscopic", ...}]}`. Stream states: `LIVE`, `IDLE` (no viewer, on-demand source not
+running), `STARTING`, `EXPIRED` (frames stopped, e.g. a Ring session ended), `UNAVAILABLE`.

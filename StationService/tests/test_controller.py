@@ -141,7 +141,7 @@ def test_camera_expiry_disables_manipulation_until_fresh_view(rig):
 
 def test_alternate_validated_camera_allows_motion(rig):
     rig.acquire(); rig.home()
-    rig.cfg.camera.alternate_validated = True
+    rig.cfg.camera_host.alternate_validated = True
     rig.camera.expired = True
     start = rig.pos
     rig.hold(vx=1.0, ticks=10)

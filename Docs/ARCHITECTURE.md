@@ -97,19 +97,28 @@ Station video uses the same latest-frame shared-memory transport with its own ma
 (or `synthetic` for sim). The Station screen never shows DJI telemetry, and the drone screen never shows
 Station telemetry.
 
+The Station runs on two hosts (see [the split setup](STATION_SPLIT.md) for wiring and network):
+
 ```text
-Station: Ring cloud live view / USB webcam -> go2rtc (Linux) -RTSP over Tailscale-> CaptureService stream
-         -> AlterEgoStation.Video.v1 -> Unreal Station screen
-Control: Touch/keyboard -> StationTeleop -> WebSocket v1 (Tailscale) -> alterego-station (FastAPI)
-         -> Moonraker -> Klipper -> SKR Mini E3 V3      |  -> USB serial -> Arduino gripper (servo + HX711)
+Video:   USB webcam(s) / Ring live view -> go2rtc on the CAMERA HOST (Linux PC, optional VAAPI/NVENC encode)
+         -RTSP over Tailscale-> CaptureService stream -> AlterEgoStation.Video.v1 -> Unreal Station screen
+Control: Touch/keyboard -> StationTeleop -> WebSocket v1 (Tailscale) -> alterego-station on the CONTROL HOST
+         (Raspberry Pi 2) -> Moonraker -> klippy -USB-> SKR Mini E3 V3 (Klipper MCU firmware: step timing)
+                                                 |  -USB serial-> Arduino gripper (servo + HX711)
+Health:  alterego-station -HTTP over the wired Ethernet link-> alterego-camera (optional; can only block motion)
 ```
+
+In simulation (`start-alterego.ps1 -StationSim`) the camera host and the control host are two local
+processes on the VR PC, talking over localhost exactly as they do over the Ethernet link.
 
 Safety is layered:
 
 - **Client**: no stream without the dead-man, camera, focus and tracking. An explicit stop is sent on release.
-- **Server**: lease, sequence and TTL checks, gate checks every 40 ms, and a local timeout stop.
+- **Server (Pi 2)**: lease, sequence and TTL checks, gate checks every 40 ms, and a local timeout stop.
+  None of these wait on the camera host.
 - **Klipper**: homing and limits, and `M112` for the E-stop.
 - **Arduino**: host watchdog, force limit, stall and overcurrent handling.
 
-See [Station protocol](../Shared/STATION_PROTOCOL.md), [StationService](../StationService/README.md),
+See [Station protocol](../Shared/STATION_PROTOCOL.md), [split setup](STATION_SPLIT.md),
+[StationService](../StationService/README.md), [StationCamera](../StationCamera/README.md),
 [commissioning](STATION_COMMISSIONING.md) and [hardware tests](STATION_HARDWARE_TEST.md).
