@@ -21,3 +21,17 @@ Tools/
 *.pfx
 .vscode/
 .idea/
+.pytest_cache/
+*.egg-info/
+venv/
+*.tmp
+*.bak
+Unreal/**/Saved/
+Firmware/**/build/
+Firmware/tests/host_test
+Firmware/tests/host_test.exe
+*.hex
+*.elf
+# Station secrets: the client token file lives in Saved/ (ignored above); never commit env files.
+station.env
+camera.env
